@@ -1,0 +1,18 @@
+[package]
+name = "padlink-pc"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+if-addrs = "0.13"
+qrcode = { version = "0.14", default-features = false }
+socket2 = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+vigem-client = { version = "0.1.4", features = ["unstable_xtarget_notification"] }
+
+[profile.release]
+lto = true
+strip = true
+panic = "abort"
+opt-level = 3

@@ -1,0 +1,56 @@
+"""Sends HELLO and the shared golden STATE packet to a running LogSink receiver over localhost.
+
+Usage:
+    cargo run --manifest-path pc/Cargo.toml -- --log
+    python pc/test_golden.py
+"""
+import pathlib
+import socket
+import struct
+import sys
+
+GOLDEN_PATH = pathlib.Path(__file__).resolve().parent.parent / "seed" / "udp_golden_state.hex"
+PC_ADDR = ("127.0.0.1", 47800)
+
+
+def main() -> int:
+    golden = bytes.fromhex(GOLDEN_PATH.read_text(encoding="utf-8").strip())
+    assert len(golden) == 28, f"Expected 28 bytes, got {len(golden)}"
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.settimeout(2.0)
+
+    # 1. HELLO
+    name = "GoldenTest".encode("utf-8")
+    hello = bytes([0x50, 0x4C, 0x01, 0x02]) + struct.pack("<IB", 0xCAFEBABE, len(name)) + name
+    sock.sendto(hello, PC_ADDR)
+    data, _ = sock.recvfrom(256)
+    assert len(data) == 10 and data[:4] == b"PL\x01\x03", f"Unexpected WELCOME: {data.hex()}"
+    session, slot, status = struct.unpack("<IBB", data[4:10])
+    assert status == 0 and 1 <= slot <= 4, f"WELCOME refused: slot={slot} status={status}"
+    print(f"WELCOME ok: session=0x{session:08X} slot={slot}")
+
+    # 2. Rewrite session ID in golden STATE bytes (offset 4..8) and verify payload bytes match
+    state_pkt = bytearray(golden)
+    state_pkt[4:8] = struct.pack("<I", session)
+    assert state_pkt[8:] == golden[8:]
+    sock.sendto(state_pkt, PC_ADDR)
+
+    # 3. Expect FEEDBACK echoing timeMs = 1000
+    fb, _ = sock.recvfrom(256)
+    assert len(fb) == 14 and fb[:4] == b"PL\x01\x11", f"Unexpected FEEDBACK: {fb.hex()}"
+    fb_session, echo_ms, strong, weak = struct.unpack("<IIBB", fb[4:14])
+    assert fb_session == session and echo_ms == 1000, (
+        f"FEEDBACK mismatch: session=0x{fb_session:08X} echo={echo_ms}"
+    )
+    print(f"FEEDBACK ok: echoTimeMs={echo_ms} strong={strong} weak={weak}")
+
+    # 4. BYE
+    bye = bytes([0x50, 0x4C, 0x01, 0x12]) + struct.pack("<I", session)
+    sock.sendto(bye, PC_ADDR)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

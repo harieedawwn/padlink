@@ -1,0 +1,64 @@
+{
+ "default": {
+  "accent": "amber",
+  "style": "tinted"
+ },
+ "accents": [
+  {
+   "id": "amber",
+   "name": "Hổ phách",
+   "color": "#F2B134"
+  },
+  {
+   "id": "coral",
+   "name": "San hô",
+   "color": "#FF7A5C"
+  },
+  {
+   "id": "red",
+   "name": "Đỏ",
+   "color": "#F0525A"
+  },
+  {
+   "id": "rose",
+   "name": "Hồng",
+   "color": "#F28AB2"
+  },
+  {
+   "id": "plum",
+   "name": "Mận",
+   "color": "#C08BD9"
+  },
+  {
+   "id": "cobalt",
+   "name": "Xanh biển",
+   "color": "#6AA5FF"
+  },
+  {
+   "id": "teal",
+   "name": "Xanh ngọc",
+   "color": "#3CC7B5"
+  },
+  {
+   "id": "lime",
+   "name": "Xanh lá",
+   "color": "#8CCB5E"
+  },
+  {
+   "id": "snow",
+   "name": "Trắng",
+   "color": "#E8E6E1"
+  }
+ ],
+ "abxyColors": {
+  "A": "#8CCB5E",
+  "B": "#F0525A",
+  "X": "#6AA5FF",
+  "Y": "#F2B134"
+ },
+ "styles": [
+  "tinted",
+  "solid",
+  "outline"
+ ]
+}

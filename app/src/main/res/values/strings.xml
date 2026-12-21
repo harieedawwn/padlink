@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PadLink</string>
+    <string name="home_empty">Chưa có bố cục nào. Chạm “Tạo bố cục mới” hoặc “Nhập từ tệp”.</string>
+    <string name="home_loading">Đang tải bố cục…</string>
+    <string name="storage_recovered">Tệp dữ liệu bị hỏng nên đã khôi phục bố cục mặc định.</string>
+    <string name="action_dismiss">Đóng</string>
+    <string name="action_back">Quay lại</string>
+    <string name="action_edit">Sửa</string>
+    <string name="action_settings">Cài đặt</string>
+    <string name="action_connect">Kết nối</string>
+    <string name="action_disconnect">Ngắt</string>
+    <string name="action_disconnect_full">Ngắt kết nối</string>
+    <string name="action_cancel">Huỷ</string>
+    <string name="action_retry">Thử lại</string>
+    <string name="action_exit">Thoát</string>
+
+    <string name="notification_channel_name">Kết nối tay cầm</string>
+    <string name="notification_disconnect">Ngắt kết nối</string>
+    <string name="notification_waiting">Đang chờ PC kết nối Bluetooth</string>
+    <string name="notification_connecting">Đang kết nối với PC…</string>
+    <string name="notification_connected">Đã kết nối với %1$s</string>
+    <string name="notification_idle">PadLink đang sẵn sàng</string>
+
+    <string name="status_idle">Chưa kết nối</string>
+    <string name="status_waiting">Đang chờ PC kết nối…</string>
+    <string name="status_connecting">Đang kết nối…</string>
+    <string name="status_connected">Đã kết nối · %1$s</string>
+    <string name="status_connected_ms">Đã kết nối · %1$s · %2$d ms</string>
+    <string name="status_connected_ms_jitter">Đã kết nối · %1$s · %2$d ms (±%3$d ms)</string>
+
+    <string name="connect_sheet_title">Kết nối với PC</string>
+    <string name="connect_ble_title">Bluetooth</string>
+    <string name="connect_ble_sub">Không cần cài gì trên PC</string>
+    <string name="connect_wifi_title">Wi-Fi</string>
+    <string name="connect_wifi_sub">Cần mở PadLink PC, cùng mạng</string>
+    <string name="connect_usb_title">Cáp USB</string>
+    <string name="connect_usb_sub">Ít trễ nhất, cần mở PadLink PC</string>
+
+    <string name="ble_perm_needed">Cần quyền Bluetooth để điện thoại phát tín hiệu tay cầm tới PC.</string>
+    <string name="ble_perm_grant">Cấp quyền Bluetooth</string>
+    <string name="ble_perm_denied">Bạn đã từ chối quyền Bluetooth. Hãy mở cài đặt ứng dụng để bật lại quyền Thiết bị ở gần.</string>
+    <string name="ble_open_app_settings">Mở cài đặt ứng dụng</string>
+    <string name="ble_off_message">Bluetooth đang tắt. Bật Bluetooth để PC tìm thấy tay cầm này.</string>
+    <string name="ble_turn_on">Bật Bluetooth</string>
+    <string name="ble_no_advertiser">Điện thoại này không phát được tay cầm Bluetooth. Dùng Wi-Fi hoặc cáp USB.</string>
+    <string name="ble_pair_hint">Trên Windows: Cài đặt › Bluetooth › Thêm thiết bị › Bluetooth › chọn điện thoại này và xác nhận ở cả hai bên. Nếu từng ghép đôi trước đây, hãy xoá ở cả hai bên trước.</string>
+    <string name="ble_coex_warning">Bluetooth đang chập chờn. Tắt Wi-Fi trên điện thoại hoặc chuyển sang mạng 5 GHz.</string>
+    <string name="ble_device_fallback">PC</string>
+
+    <string name="play_panel_title">Bảng điều khiển</string>
+    <string name="play_panel_switch_layout">Đổi bố cục</string>
+    <string name="play_panel_orientation">Hướng màn hình</string>
+    <string name="orientation_auto">Tự xoay</string>
+    <string name="orientation_landscape">Khoá ngang</string>
+    <string name="orientation_portrait">Khoá dọc</string>
+
+    <!-- Home actions & dialogs -->
+    <string name="home_create_layout">Tạo bố cục mới</string>
+    <string name="home_import_layout">Nhập từ tệp</string>
+    <string name="home_menu_more">Tuỳ chọn bố cục</string>
+    <string name="home_menu_rename">Đổi tên</string>
+    <string name="home_menu_duplicate">Nhân bản</string>
+    <string name="home_menu_share">Chia sẻ</string>
+    <string name="home_menu_delete">Xoá</string>
+    <string name="home_rename_title">Đổi tên bố cục</string>
+    <string name="home_rename_label">Tên bố cục</string>
+    <string name="home_action_save">Lưu</string>
+    <string name="home_deleted_snackbar">Đã xoá %1$s</string>
+    <string name="home_undo">Hoàn tác</string>
+    <string name="home_new_layout_name">Bố cục mới</string>
+    <string name="home_copy_suffix">%1$s (bản sao)</string>
+    <string name="home_custom_suffix">%1$s (tuỳ chỉnh)</string>
+    <string name="home_import_success">Đã nhập %1$d bố cục</string>
+    <string name="home_import_error">Không đọc được tệp bố cục. Hãy chọn tệp .padlink.json hợp lệ.</string>
+    <string name="home_import_too_large">Tệp quá lớn (tối đa 256 KB). Hãy chọn tệp bố cục PadLink nhỏ hơn.</string>
+    <string name="home_share_chooser">Chia sẻ bố cục PadLink</string>
+    <string name="home_share_error">Không chia sẻ được tệp bố cục. Hãy thử lại.</string>
+
+    <!-- Editor toolbar & canvas -->
+    <string name="editor_done">Xong</string>
+    <string name="editor_undo">Hoàn tác</string>
+    <string name="editor_redo">Làm lại</string>
+    <string name="editor_add">Thêm</string>
+    <string name="editor_duplicate">Nhân bản</string>
+    <string name="editor_delete">Xoá</string>
+    <string name="editor_layout_settings">Cài đặt bố cục</string>
+
+    <!-- Editor inspector -->
+    <string name="inspector_tab_size">Kích thước</string>
+    <string name="inspector_tab_color">Màu</string>
+    <string name="inspector_tab_function">Chức năng</string>
+    <string name="inspector_lock_aspect">Khoá tỉ lệ</string>
+    <string name="inspector_size">Cỡ</string>
+    <string name="inspector_width">Rộng</string>
+    <string name="inspector_height">Cao</string>
+    <string name="inspector_unit_format">%1$du</string>
+    <string name="inspector_color_default">Mặc định</string>
+    <string name="inspector_color_custom">Tuỳ chọn</string>
+    <string name="inspector_apply_all">Áp dụng cho tất cả</string>
+    <string name="inspector_actions">Nút gửi tín hiệu</string>
+    <string name="inspector_press_mode">Kiểu bấm</string>
+    <string name="mode_hold">Giữ</string>
+    <string name="mode_toggle">Bật/tắt</string>
+    <string name="mode_turbo">Turbo</string>
+    <string name="inspector_label">Nhãn hiển thị</string>
+    <string name="inspector_label_hint">Để trống để dùng mặc định</string>
+    <string name="inspector_shape">Hình dạng</string>
+    <string name="shape_circle">Tròn</string>
+    <string name="shape_pill">Viên thuốc</string>
+    <string name="shape_square">Vuông</string>
+    <string name="inspector_stick_side">Bên cần</string>
+    <string name="stick_left">Cần trái (L)</string>
+    <string name="stick_right">Cần phải (R)</string>
+    <string name="inspector_deadzone">Vùng chết</string>
+    <string name="inspector_curve">Độ nhạy cong</string>
+    <string name="inspector_trigger_side">Cò</string>
+    <string name="inspector_trigger_mode">Kiểu cò</string>
+    <string name="trigger_tap">Chạm</string>
+    <string name="trigger_slide">Kéo</string>
+    <string name="trigger_slide_inv">Kéo ngược</string>
+    <string name="inspector_dpad_info">D-pad 8 hướng chuẩn tay cầm.</string>
+
+    <!-- Editor add grid -->
+    <string name="add_sheet_title">Thêm nút điều khiển</string>
+    <string name="tpl_stick_l">Cần trái</string>
+    <string name="tpl_stick_r">Cần phải</string>
+    <string name="tpl_dpad">D-pad</string>
+    <string name="tpl_abxy">Cụm ABXY</string>
+    <string name="tpl_lt_tap">LT chạm</string>
+    <string name="tpl_rt_tap">RT chạm</string>
+    <string name="tpl_lt_slide">LT kéo</string>
+    <string name="tpl_rt_slide">RT kéo</string>
+    <string name="tpl_view">View</string>
+    <string name="tpl_menu">Menu</string>
+    <string name="tpl_guide">Home</string>
+    <string name="tpl_combo">Nút combo</string>
+
+    <!-- Layout settings sheet -->
+    <string name="layout_settings_title">Cài đặt bố cục</string>
+    <string name="layout_settings_vol_up">Phím tăng âm lượng</string>
+    <string name="layout_settings_vol_down">Phím giảm âm lượng</string>
+    <string name="layout_settings_vol_none">Không gắn</string>
+    <string name="layout_settings_vol_note">Android giữ phím âm lượng khoảng 0,15 giây, hợp với nút không cần bấm gấp.</string>
+    <string name="layout_settings_labels">Nhãn nút</string>
+    <string name="labels_xbox">Xbox</string>
+    <string name="labels_ps">PlayStation</string>
+    <string name="layout_settings_floating_sticks">Cần nổi</string>
+    <string name="layout_settings_style">Kiểu nút</string>
+    <string name="style_tinted">Nhấn màu</string>
+    <string name="style_solid">Đậm</string>
+    <string name="style_outline">Viền</string>
+    <string name="layout_settings_per_abxy">Màu riêng cho A B X Y</string>
+    <string name="layout_settings_accent">Màu chủ đạo</string>
+    <string name="layout_settings_opacity">Độ đậm</string>
+    <string name="layout_settings_convert_orientation">Tạo lại từ chiều kia</string>
+
+    <!-- Custom colour picker -->
+    <string name="color_picker_title">Chọn màu tuỳ chỉnh</string>
+    <string name="color_picker_lightness">Độ sáng</string>
+    <string name="color_picker_hex">Mã màu Hex</string>
+    <string name="color_picker_apply">Áp dụng</string>
+
+    <!-- Wi-Fi / USB UDP connect -->
+    <string name="udp_phone_fallback">Điện thoại</string>
+    <string name="udp_searching">Đang tìm PadLink PC…</string>
+    <string name="udp_no_beacon_hint">Chưa thấy PC sau 4 giây. Quét mã QR trên màn hình PC hoặc nhập địa chỉ IP.</string>
+    <string name="udp_usb_hint">Bật Chia sẻ mạng qua USB trong cài đặt hệ thống rồi quay lại đây; ứng dụng sẽ tự tìm PC. Lưu ý: PC có thể dùng dữ liệu di động của điện thoại khi đang chia sẻ mạng.</string>
+    <string name="udp_open_tethering">Mở cài đặt chia sẻ mạng USB</string>
+    <string name="udp_tethering_unavailable">Không mở được cài đặt chia sẻ mạng trên máy này.</string>
+    <string name="udp_scan_qr">Quét mã QR</string>
+    <string name="udp_qr_invalid">Mã QR không phải của PadLink PC.</string>
+    <string name="udp_qr_failed">Không mở được trình quét mã QR.</string>
+    <string name="udp_ip_label">Địa chỉ IP của PC</string>
+    <string name="udp_ip_hint">192.168.1.20</string>
+    <string name="udp_connect_ip">Kết nối</string>
+    <string name="udp_reconnect_last">Kết nối lại %1$s</string>
+    <string name="udp_pc_list_title">PC tìm thấy</string>
+    <string name="udp_error_socket">Không mở được cổng mạng 47801.</string>
+    <string name="udp_error_invalid_ip">Địa chỉ IP không hợp lệ.</string>
+    <string name="udp_error_full">PC đã đủ 4 tay cầm.</string>
+    <string name="udp_error_driver_missing">PC chưa cài đặt driver ViGEmBus.</string>
+    <string name="udp_error_driver_error">Không tạo được tay cầm ảo trên PC.</string>
+
+    <!-- Settings & multi-touch test -->
+    <string name="settings_title">Cài đặt</string>
+    <string name="settings_touch_haptics">Rung khi chạm</string>
+    <string name="haptics_off">Tắt</string>
+    <string name="haptics_light">Nhẹ</string>
+    <string name="haptics_strong">Mạnh</string>
+    <string name="settings_game_rumble">Rung từ game</string>
+    <string name="settings_game_rumble_sub">Phản hồi rung do game gửi về tay cầm</string>
+    <string name="settings_orientation">Hướng màn hình</string>
+    <string name="settings_keep_connected">Giữ kết nối khi ra ngoài</string>
+    <string name="settings_keep_connected_sub">Tắt nếu muốn tự ngắt khi chuyển sang ứng dụng khác</string>
+    <string name="settings_touch_test">Thử cảm ứng đa điểm</string>
+    <string name="settings_touch_test_sub">Xem số ngón và nút đang bấm ngay trên máy</string>
+    <string name="settings_about_title">Giới thiệu</string>
+    <string name="settings_version_format">Phiên bản %1$s</string>
+    <string name="settings_credits_text">Tham khảo và sử dụng thư viện mã nguồn mở: ESP32-BLE-CompositeHID (MIT), Zephyr Pad (MIT), ViGEmBus 1.22.0 (Nefarius), vigem-client (MIT).</string>
+    <string name="touch_test_fingers">Đang chạm: %1$d ngón</string>
+    <string name="touch_test_none">Chưa bấm nút nào</string>
+</resources>

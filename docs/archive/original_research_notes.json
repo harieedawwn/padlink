@@ -1,0 +1,245 @@
+{
+  "meta": {
+    "title": "Ghi chú nghiên cứu và kiến trúc ứng dụng tay cầm ảo (tham chiếu Remote Gamepad)",
+    "compiled_date": "2026-12-21",
+    "language": "vi",
+    "note_style": "Tài liệu tổng hợp dữ kiện khảo sát, phương án kỹ thuật, nguồn tham khảo mã nguồn mở và các điểm cần lưu ý dưới dạng ghi chú mở, không áp đặt hướng triển khai hay công nghệ bắt buộc."
+  },
+  "reference_app_analysis": {
+    "name": "Remote Gamepad",
+    "developer": "SmartFusionLabs (Thomas Vos)",
+    "android_package_id": "com.remotegamepad",
+    "distribution_channels": [
+      "Google Play (khoảng 3.2 triệu lượt tải, đánh giá trung bình 3.8 sao từ hơn 5200 lượt tính đến cuối năm 2026)",
+      "Apple App Store (iOS)",
+      "Steam (bản phần mềm máy tính ra mắt ngày 08/09/2026, giá gốc 2.99 USD, mua bản Steam tự động mở khóa Premium trên ứng dụng điện thoại)",
+      "Trang chủ remotegamepad.com"
+    ],
+    "latest_verified_versions": {
+      "pc_version": "1.24.1 (ngày 19/12/2026)",
+      "mobile_version": "1.24.0 (tháng 12/2026)"
+    },
+    "supported_host_platforms": [
+      "Windows 10 và Windows 11 (64-bit)",
+      "Linux (Wi-Fi và USB, bổ sung từ bản 1.7.1)",
+      "macOS 15 trở lên (bổ sung từ bản 1.16.2)",
+      "Điện thoại và máy tính bảng Android (từ Android 9 trở lên)",
+      "Android TV và Google TV",
+      "Thiết bị nhận tay cầm Bluetooth chuẩn chung (chế độ BETA trên Android)"
+    ],
+    "connectivity_methods": [
+      "Wi-Fi mạng nội bộ (LAN)",
+      "Cáp USB (hỗ trợ cả iPhone cắm dây sang Windows qua gói Apple Devices hoặc iTunes)",
+      "Bluetooth (ở trạng thái thử nghiệm BETA trên Android; người dùng iOS phản ánh không có tùy chọn này trong ứng dụng)"
+    ],
+    "verified_feature_set": {
+      "standard_touch_controls": "Mô phỏng đầy đủ hệ thống nút bấm, D-pad, hai cần analog và hai cò bấm của tay cầm PC tiêu chuẩn.",
+      "analog_trigger_sliders": "Thanh trượt thay thế cho hai nút cò LT và RT để điều tiết ga và phanh mượt (thêm từ bản 1.13.5); từ bản 1.24.0 cho phép chọn hướng bắt đầu trượt từ phía trên xuống.",
+      "motion_and_orientation": [
+        "Xoay điện thoại làm vô lăng trong game đua xe.",
+        "Cho phép gán cảm biến nghiêng vào cả cần analog phải (bổ sung từ bản 1.6.2 cho các game dùng cần phải để lái).",
+        "Hỗ trợ xoay màn hình chơi game theo cả hai chiều ngang (bổ sung từ bản 1.8.1)."
+      ],
+      "layout_editor": [
+        "Tạo và lưu nhiều bố cục tay cầm tùy chỉnh.",
+        "Chỉnh vị trí, kích thước, màu sắc và hình dạng nút.",
+        "Đặt chữ hiển thị tùy ý lên từng nút (bổ sung từ bản 1.24.0 và 1.24.1).",
+        "Chia sẻ bố cục với người dùng khác bằng đường liên kết (bổ sung từ bản 1.3.0)."
+      ],
+      "tuning_and_haptics": [
+        "Tùy chọn vùng chết (dead zone) dạng thử nghiệm (bổ sung từ bản 1.13.0).",
+        "Tách riêng cài đặt rung phản hồi từ game truyền về và rung xúc giác khi chạm nút cảm ứng (bổ sung từ bản 1.17.0).",
+        "Rung phản hồi riêng cho thanh trượt ga và phanh (bổ sung từ bản 1.17.0)."
+      ],
+      "controller_passthrough": "Chuyển tiếp tín hiệu từ tay cầm vật lý cắm hoặc kết nối vào điện thoại (tay cầm kẹp cổng USB-C, Joy-Con, Xbox, PlayStation, MFi, máy chơi game cầm tay Android) sang PC qua Wi-Fi hoặc USB (bổ sung từ bản 1.4.4).",
+      "hardware_volume_buttons": "Trên Android có hỗ trợ bắt tín hiệu từ phím cứng tăng giảm âm lượng của điện thoại (xác nhận qua ghi chú sửa lỗi bản 1.21.5 ngày 18/08/2026: Fix for volume button presses sometimes not detected).",
+      "monetization_model": "Bản miễn phí trên điện thoại giới hạn khoảng 20 phút mỗi phiên (tăng gấp đôi từ bản 1.8.1), hết giờ cần xem quảng cáo hoặc nâng cấp bản trả phí."
+    },
+    "observed_pain_points_and_feature_gaps": [
+      "Giới hạn thời gian 20 phút mỗi phiên và quảng cáo gây gián đoạn trải nghiệm ở bản miễn phí.",
+      "Thiếu các tinh chỉnh analog chuyên sâu như biểu đồ đường cong độ nhạy (response curve) và nút cân bằng góc 0 tức thời cho con quay hồi chuyển.",
+      "Trình chỉnh sửa bố cục còn hạn chế như không thu nhỏ nút dưới mức 50% và thiếu tính năng tự bắt lưới thẳng hàng (grid snapping).",
+      "Một số người dùng phản ánh tình trạng lỡ tín hiệu khi bấm nhiều nút cùng lúc trên màn hình cảm ứng và cảm giác bấm cò LT/RT khó thao tác.",
+      "Người dùng đề xuất thêm chế độ giao diện tối bảo vệ màn hình OLED để giảm nguy cơ lưu ảnh khi hiển thị nút màu sáng lâu.",
+      "Chế độ Bluetooth vẫn ở mức thử nghiệm trên Android và chưa có trên iOS.",
+      "Nhiều tùy chọn nâng cao nằm khuất trong menu cài đặt khiến người dùng khó tìm thấy."
+    ]
+  },
+  "hardware_and_system_input_notes": {
+    "touchscreen_multitouch": {
+      "mechanism": "Quản lý độc lập từng điểm chạm theo mã định danh ngón tay (Pointer ID) để khi bấm đồng thời từ 4 ngón trở lên không bị nuốt phím hoặc dính trạng thái.",
+      "ergonomic_patterns": [
+        "Cần analog nổi (floating joystick) tự đặt tâm tại điểm chạm đầu tiên trong vùng quy định.",
+        "Thanh trượt dọc hoặc ngang cho cò analog LT và RT kèm phản hồi rung nhẹ theo mức kéo.",
+        "Nút kết hợp nhiều lệnh cùng lúc (combo hoặc macro) hoặc nút bấm dạng giữ bật tắt (toggle)."
+      ]
+    },
+    "physical_phone_buttons": {
+      "volume_and_media_keys": "Trên Android, phím tăng giảm âm lượng và phím chụp ảnh/media có thể bắt trực tiếp qua sự kiện KeyEvent (onKeyDown, onKeyUp hoặc onPreviewKeyEvent) khi ứng dụng đang mở toàn màn hình, cho phép gán làm nút vai (L1/R1, LT/RT) hoặc kích hoạt chức năng khác mà không bật thanh âm lượng hệ thống.",
+      "power_and_system_home_keys": "Trên Android không root, hệ điều hành bảo vệ nút nguồn và phím Home hệ thống để tránh ứng dụng chiếm quyền khóa cứng thiết bị. Ứng dụng thông thường không thể chặn trực tiếp hai nút này như phím bấm game thông thường; các ứng dụng ánh xạ phím chuyên dụng chỉ can thiệp gián tiếp ở mức hạn chế qua Accessibility Service kèm độ trễ và quy định kiểm duyệt của kho ứng dụng.",
+      "virtual_gamepad_home_guide_button": "Nút Home trên tay cầm ảo (tương ứng nút Xbox Guide hoặc PlayStation Home) là một mã tín hiệu HID/XInput riêng gửi sang PC để mở giao diện Steam Big Picture hoặc Xbox Game Bar, khác với nút Home vật lý của điện thoại."
+    },
+    "external_controller_passthrough": {
+      "android_api": "Đọc tín hiệu từ tay cầm gắn ngoài qua InputDevice, onKeyDown/onKeyUp và onGenericMotionEvent.",
+      "input_merging_pattern": "Có thể gộp chung tín hiệu cảm ứng và tay cầm vật lý thay vì tắt một bên: nút bấm gộp theo phép toán OR, D-pad và cần analog lấy nguồn đang có độ lệch lớn hơn, cò analog lấy giá trị lớn nhất giữa hai nguồn (tham khảo cơ chế của PocketPad)."
+    },
+    "motion_sensors": {
+      "sensors": "SensorManager kết hợp Gyroscope (con quay hồi chuyển) và Rotation Vector hoặc Accelerometer để giả lập vô lăng đua xe hoặc ngắm bắn bằng cảm biến nghiêng.",
+      "calibration_note": "Các điểm thường hữu ích gồm nút đặt lại góc 0 (re-center) nhanh ngay trên màn hình chơi, tùy chọn đảo trục và bộ lọc làm mượt giảm rung tay."
+    }
+  },
+  "architecture_and_connectivity_options": {
+    "option_a_bluetooth_hid_direct": {
+      "concept": "Điện thoại đóng vai trò trực tiếp một tay cầm Bluetooth vật lý chuẩn HID. Máy tính, TV hoặc điện thoại khác ghép nối thẳng qua Bluetooth mà không cần cài phần mềm server hay driver phụ.",
+      "platform_capabilities": {
+        "android": "Hỗ trợ từ Android 9 (API 28) qua lớp BluetoothHidDevice, không cần root.",
+        "ios": "Apple khóa API giả lập Bluetooth HID ngoại vi nên không hỗ trợ hướng này trên iOS."
+      },
+      "hid_descriptor_example_from_pocketpad": {
+        "report_id_1_gamepad": "9 bytes: 16 nút bấm, 1 hat switch 8 hướng có trạng thái rỗng, 4 trục 8-bit (X, Y, Z, Rz), 2 cò analog 8-bit khai báo dạng Brake và Accelerator trong Simulation Controls page.",
+        "report_id_2_keyboard": "8 bytes: bàn phím boot tiêu chuẩn (1 byte modifier, 1 byte dự phòng, 6 ô phím)."
+      },
+      "technical_characteristics": [
+        "Không cần cài phần mềm lên máy chủ, tương thích với Windows, Linux, Android TV và cả Samsung Tizen TV (ghép nối trong danh sách Input Device).",
+        "Vai trò Bluetooth HID Device trên Android là độc quyền, tại một thời điểm chỉ một ứng dụng được giữ đăng ký này.",
+        "Windows nhận tay cầm Bluetooth HID theo chuẩn DirectInput thay vì XInput (Xbox). Chơi qua Steam thì Steam Input tự động chuyển đổi, nhưng một số game Windows cũ hoặc ngoài Steam có thể cần phần mềm ánh xạ trung gian."
+      ]
+    },
+    "option_b_client_and_pc_server": {
+      "concept": "Ứng dụng trên điện thoại gửi trạng thái nút bấm và trục analog sang phần mềm server chạy trên PC. Phần mềm PC tạo thiết bị nhập ảo ở tầng hệ điều hành.",
+      "transport_protocols": {
+        "wifi_lan_udp": "Gói tin nhẹ, không chờ gửi lại như TCP nên tránh hiện tượng dồn gói gây khựng khi mạng hơi nhiễu, phù hợp cho luồng trạng thái tay cầm liên tục.",
+        "wifi_lan_tcp_or_websocket": "Dễ triển khai và đảm bảo thứ tự gói tin (dự án VirtualGamePad dùng TCP kết hợp giao thức nhị phân Colfer), nhưng có thể tăng độ trễ khi mạng Wi-Fi rớt gói.",
+        "usb_wired": "Dùng adb forward trên Android để chuyển tiếp cổng mạng qua dây cáp USB giúp độ trễ rất thấp và ổn định; hoặc qua USB Tethering / Apple Devices trên iOS.",
+        "discovery_and_pairing": "Quét mã QR chứa địa chỉ IP và cổng kết nối, hoặc tự tìm thiết bị trong mạng LAN qua UDP broadcast hoặc mDNS."
+      },
+      "pc_virtual_input_backends": {
+        "vigembus": {
+          "os": "Windows 10 và 11",
+          "emulated_devices": "Xbox 360 (XInput) và DualShock 4",
+          "status": "Bản cuối 1.22.0 đã ngừng phát triển từ cuối năm 2023 nhưng vẫn có chữ ký số của Microsoft và hoạt động ổn định, tương thích rộng rãi với đa số game PC."
+        },
+        "viiper_with_usbip": {
+          "os": "Windows (dùng driver ký số usbip-win2) và Linux (USBIP tích hợp sẵn trong nhân)",
+          "emulated_devices": "Xbox 360, DualShock 4, DualSense (có loa, rung haptics, mic), Switch 2 Pro, bàn phím và chuột",
+          "architecture": "Chạy trên không gian người dùng (userspace), có bản server độc lập chạy ngay cung cấp TCP-API kèm xác thực và mã hóa, cùng thư viện C libVIIPER (client chính thức cho C++, C#, Rust, TS, Go). Độ trễ nội bộ khoảng 20 đến 60 micro giây. Được duy trì tích cực (cập nhật tháng 12/2026) và đang được nhánh DS4Windows 5 áp dụng."
+        },
+        "linux_uinput_libevdev": {
+          "os": "Linux",
+          "notes": "Tích hợp sẵn trong nhân Linux, tạo tay cầm ảo, bàn phím và chuột ảo trực tiếp không cần cài driver ngoài."
+        },
+        "keyboard_and_mouse_mode": {
+          "os": "Windows (SendInput) và Linux (uinput)",
+          "notes": "Ánh xạ nút tay cầm sang phím bàn phím và di chuyển chuột để chơi game không hỗ trợ tay cầm hoặc điều khiển PC từ xa."
+        },
+        "winrt_input_injection": {
+          "os": "Windows",
+          "notes": "API Windows.UI.Input.Preview.Injection không cần driver ngoài nhưng vẫn ở trạng thái preview và được các tác giả mã nguồn mở ghi nhận là kém ổn định hơn hướng driver ảo."
+        }
+      },
+      "server_packaging_note": "Có thể đóng gói dạng portable một file chạy ngay, đồng thời hỗ trợ mở nhiều phiên tay cầm ảo cùng lúc cho nhu cầu chơi nhiều người cục bộ (local multiplayer)."
+    },
+    "hybrid_possibility": "Một ứng dụng Android có thể tích hợp đồng thời chế độ kết nối PC Server (XInput chuẩn Xbox, độ trễ thấp qua USB/Wi-Fi, rung phản hồi hai chiều) và chế độ Bluetooth HID trực tiếp (cho TV hoặc thiết bị không cài được server)."
+  },
+  "client_implementation_tech_notes": {
+    "native_android_jetpack_compose_kotlin": {
+      "hardware_access": "Truy cập trực tiếp UDP socket, BluetoothHidDevice, VibrationEffect/VibratorManager (tạo phản hồi rung sắc nét), SensorManager, KeyEvent (bắt phím cứng âm lượng sạch sẽ) và InputDevice (chuyển tiếp tay cầm gắn ngoài).",
+      "touch_latency_and_rendering": "Hỗ trợ gọi requestUnbufferedDispatch trên lớp hiển thị gốc để đọc tọa độ ngón tay ngay lập tức thay vì đợi chu kỳ khung hình. Về hiệu năng Compose, màn hình cài đặt và ghép nối dùng thành phần Compose thông thường, còn riêng mặt phẳng tay cầm lúc chơi game thường gom việc vẽ nút và bắt cảm ứng đa điểm vào một Canvas duy nhất để tránh recomposition liên tục khi giữ nhiều ngón tay.",
+      "platform_scope": "Chuyên biệt cho Android, phát triển bằng Kotlin và Android Studio."
+    },
+    "html_wrapped_as_apk_webview_capacitor": {
+      "hardware_access": "Chạy bên trong Android WebView bị hệ điều hành giới hạn quyền phần cứng. Không mở trực tiếp được UDP thuần hay BluetoothHidDevice từ JavaScript thuần; hàm navigator.vibrate phản hồi thô hơn API gốc; khó chặn phím cứng âm lượng mà không hiện thanh âm lượng hệ thống. Nếu viết plugin Kotlin/Java bổ sung qua Capacitor thì vẫn phát sinh phần lập trình Android gốc.",
+      "touch_latency_and_rendering": "Sự kiện chạm đi qua thêm tầng trung gian của WebView và quy trình dựng giao diện web, thường có độ trễ cao hơn ứng dụng gốc.",
+      "development_speed": "Thuận tiện dựng giao diện và trình kéo thả bố cục bằng HTML/CSS/JS đối với người đã quen làm web."
+    },
+    "local_web_app_without_apk": {
+      "concept": "Phần mềm server trên PC mở kèm một trang web nội bộ, điện thoại quét mã QR mở thẳng bằng trình duyệt Chrome hoặc Safari toàn màn hình và truyền dữ liệu qua WebSocket.",
+      "characteristics": "Không cần cài đặt ứng dụng lên điện thoại, dùng được trên cả Android và iOS. Vẫn giữ các giới hạn của trình duyệt (WebSocket trên nền TCP, không có Bluetooth HID, hạn chế chặn phím cứng và rung chi tiết) nhưng giữ nguyên ưu thế không cần cài đặt của web."
+    }
+  },
+  "open_source_references": [
+    {
+      "name": "PocketPad (Dathaze20/PocketPad và jobrobse/Pocket-Pad)",
+      "focus": "Ứng dụng Android biến điện thoại thành tay cầm Bluetooth HID không cần phần mềm trên máy chủ.",
+      "useful_patterns": [
+        "Cấu trúc HID Report Descriptor 9 byte cho tay cầm và 8 byte cho bàn phím.",
+        "Cơ chế gộp tín hiệu cảm ứng và tay cầm vật lý (OR cho nút, lấy max cho cò analog, lấy nguồn lệch nhiều hơn cho cần analog).",
+        "Cách xử lý ghép nối Bluetooth peripheral và tự đăng ký lại khi bị ứng dụng khác chiếm vai trò HID."
+      ]
+    },
+    {
+      "name": "VirtualGamePad-PC (kitswas/VirtualGamePad-PC)",
+      "focus": "PC Server mã nguồn mở viết bằng C++ và Qt6 cho Windows và Linux.",
+      "useful_patterns": [
+        "Giao thức nhị phân gọn nhẹ Colfer (chọn thay cho Protocol Buffers) để tối ưu tốc độ và độ đơn giản.",
+        "Tách lớp phân tích gói tin với lớp thực thi (Keyboard/Mouse Executor và Gamepad Executor).",
+        "Ghép nối bằng mã QR và hỗ trợ chạy nhiều phiên cùng lúc cho nhiều người chơi."
+      ]
+    },
+    {
+      "name": "VIIPER (Alia5/VIIPER)",
+      "focus": "Trình giả lập thiết bị nhập USB ảo qua USBIP chạy ở userspace cho Windows và Linux.",
+      "useful_patterns": [
+        "Phương án thay thế hiện đại cho ViGEmBus mà không cần tự viết driver nhân hệ điều hành mới.",
+        "Hỗ trợ đa dạng thiết bị ảo (Xbox 360, DualShock 4, DualSense đủ rung/loa/mic, Switch 2 Pro, bàn phím, chuột).",
+        "Giao thức mạng riêng truyền thay đổi trạng thái (state changes) có xác thực và mã hóa."
+      ]
+    }
+  ],
+  "design_considerations_and_edge_cases": [
+    {
+      "topic": "Cảm giác bấm trên màn hình phẳng",
+      "details": "Truyền gói tin qua mạng thường ít phức tạp hơn phần cảm giác điều khiển; trải nghiệm thực tế phụ thuộc nhiều vào xử lý đa điểm theo Pointer ID, cần analog nổi, thanh trượt LT/RT, vùng chết, đường cong độ nhạy và phản hồi rung xúc giác tức thì."
+    },
+    {
+      "topic": "Hệ thống chống gian lận (Anti-cheat) trên PC",
+      "details": "Các driver giả lập tay cầm ở tầng nhân như ViGEmBus hoặc usbip-win2 có thể bị hệ thống chống gian lận tầng nhân của một số game trực tuyến phát hiện, dẫn đến chặn tín hiệu hoặc không cho khởi chạy game."
+    },
+    {
+      "topic": "Bảo vệ màn hình OLED và hiển thị",
+      "details": "Các nút màu rực nằm cố định lâu trên màn hình OLED có nguy cơ lưu ảnh. Các hướng khắc phục phổ biến gồm nền đen tuyệt đối, nút viền mảnh và thanh chỉnh độ mờ (opacity)."
+    },
+    {
+      "topic": "Trình chỉnh sửa bố cục",
+      "details": "Các yếu tố hay được mong đợi gồm bắt lưới (grid snap), thu phóng phạm vi rộng (kể cả dưới 50%), tùy chỉnh chữ hiển thị trên nút, tạo nút combo/macro, gán phím cứng âm lượng và xuất nhập bố cục qua JSON hoặc đường liên kết."
+    },
+    {
+      "topic": "Rung phản hồi hai chiều (Force Feedback / Rumble)",
+      "details": "PC Server đọc tín hiệu rung từ game gửi về tay cầm ảo (qua ViGEm hoặc VIIPER) rồi truyền ngược gói tin về điện thoại để kích hoạt motor rung tương ứng, tách biệt với cài đặt rung khi chạm nút cảm ứng."
+    },
+    {
+      "topic": "Kiến trúc mô-đun hóa",
+      "details": "Tách riêng các khối chức năng (nhập liệu cảm ứng, giao thức truyền tải, chỉnh sửa bố cục, cảm biến chuyển động, chuyển tiếp tay cầm ngoài, lớp giả lập trên máy chủ) giúp dễ kiểm thử độ trễ từng phần và mở rộng dần theo nhu cầu."
+    }
+  ],
+  "modular_feature_inventory": {
+    "core_input_layer": [
+      "Nút bấm đa điểm (A, B, X, Y, D-pad 8 hướng, L1/R1, L3/R3, Start, Select, Home/Guide)",
+      "Hai cần analog (dạng cố định hoặc dạng nổi)",
+      "Hai cò analog LT và RT (dạng nút thường hoặc thanh trượt có chọn chiều trượt)",
+      "Bắt phím cứng âm lượng điện thoại để kích hoạt nút game tùy ý",
+      "Chuyển tiếp và hợp nhất tín hiệu từ tay cầm vật lý gắn vào điện thoại"
+    ],
+    "tuning_and_calibration": [
+      "Chỉnh vùng chết (deadzone) độc lập cho từng cần analog và cò bấm",
+      "Tùy chỉnh đường cong độ nhạy (tuyến tính, lũy thừa hoặc tự vẽ)",
+      "Cảm biến xoay nghiêng (gán cho cần trái, cần phải hoặc trục lái) kèm nút cân bằng góc 0 nhanh",
+      "Cài đặt rung tách biệt cho chạm nút, kéo thanh trượt và rung phản hồi từ game"
+    ],
+    "layout_and_ui": [
+      "Trình kéo thả bố cục có bắt lưới, chỉnh kích thước, hình dạng, màu sắc, độ trong suốt và chữ trên nút",
+      "Giao diện tối bảo vệ màn hình OLED",
+      "Nút kết hợp nhiều phím (combo/macro) hoặc giữ nút (toggle)",
+      "Lưu nhiều hồ sơ (profile) theo từng game, xuất nhập chia sẻ qua JSON, mã QR hoặc liên kết",
+      "Xoay màn hình linh hoạt theo cả hai chiều ngang"
+    ],
+    "connectivity_and_host": [
+      "Kết nối Wi-Fi LAN (UDP hoặc TCP) kèm tự tìm thiết bị và quét mã QR",
+      "Kết nối dây USB (adb forward) giảm độ trễ",
+      "Chế độ Bluetooth HID trực tiếp không cần phần mềm máy chủ (Android 9+)",
+      "Giả lập XInput (Xbox 360), DualShock 4, DualSense và chế độ Bàn phím / Chuột trên PC",
+      "Hỗ trợ nhiều điện thoại kết nối cùng lúc cho chơi nhiều người cục bộ",
+      "Hiển thị thông số độ trễ kết nối (ping và jitter) trực tiếp"
+    ]
+  }
+}

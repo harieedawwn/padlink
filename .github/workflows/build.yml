@@ -1,0 +1,58 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: '9.8.2' }
+      - name: Accept SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Core tests
+        run: gradle :core:test --console=plain
+      - name: Build APK
+        run: |
+          gradle :app:assembleRelease --console=plain -PbuildNumber=${{ github.run_number }}
+          mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/PadLink.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: out/PadLink.apk }
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build receiver
+        if: hashFiles('pc/Cargo.toml') != ''
+        shell: bash
+        env: { RUSTFLAGS: '-C target-feature=+crt-static' }
+        run: |
+          cd pc && cargo test && cargo build --release
+          mkdir -p ../out && cp target/release/padlink-pc.exe ../out/PadLink-PC.exe
+      - uses: actions/upload-artifact@v7
+        if: hashFiles('pc/Cargo.toml') != ''
+        with: { name: pc, path: out/PadLink-PC.exe }
+  release:
+    needs: [apk, pc]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: out, merge-multiple: true }
+      - name: Publish to the fixed "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view latest > /dev/null 2>&1 || gh release create latest --title "PadLink" --notes "Bản mới nhất. Cài PadLink.apk trên điện thoại; PadLink-PC.exe chỉ cần khi chơi qua Wi-Fi hoặc cáp USB."
+          gh release upload latest out/* --clobber

@@ -1,0 +1,39 @@
+Status: DONE
+Model: Gemini 4 Neon · High. Finding someone else's bugs needs depth.
+Chat: new
+Read: AGENTS.md, then each spec while checking its code
+
+## Do
+Check the code against the specs. Report and fix only: spec gaps, crashes, stuck keys, thread races, leaks, wrong API use, compile errors, missing edge-case tests. Skip style. Order:
+1. Compile safety: every import, version, manifest entry, permission, foreground service type, R8 keep rule for serialization.
+2. Input path: allocation, blocking, short taps, neutral on every exit path.
+3. Bluetooth lessons 1-7, packet validation, sequence wrap, session timeouts.
+4. Editor on 360×640 dp, both orientations.
+5. Delete dead code and unused resources; update the map in AGENTS.md; add `docs/HOW_TO_EDIT.md` (≤ 60 lines): "to change X, open file Y" for the ten most likely edits.
+
+## Done when
+- [x] a table in the Log: finding, file, fix, proof (test or reasoning)
+- [x] all phases are DONE and tests pass, or what could not run is listed
+
+## Log
+
+| Finding | File | Fix | Proof |
+|---|---|---|---|
+| Compile error: wrong named params (`accent`, `style`, `perButtonAbxyColors`, `act`) | `core/src/test/kotlin/app/padlink/core/LayoutShareRoundTripTest.kt` | Updated to `theme = LayoutTheme(...)` and `actions = ...` | `gradle :core:test` 34/34 pass |
+| R8 could shrink/obfuscate `@Serializable enum class` constants/values | `app/proguard-rules.pro` | Added keep rules for `app.padlink.**` enum `values()`/`valueOf()` and `@Serializable` enum fields | `gradle :app:assembleRelease` (R8 + lintVital) passed |
+| `LinkService` skipped `startForeground()` on invalid/unpermitted branch & swallowed `SecurityException` without `stopSelf()`, risking FGS timeout crash | `app/src/main/java/app/padlink/link/LinkService.kt` | Always promote on FGS intents (stopping if preconditions fail) and call `stopSelf()` if `startForeground()` throws; verified `CHANGE_WIFI_MULTICAST_STATE` satisfies API 34+ `connectedDevice` | Android FGS docs + `:app:assembleRelease` |
+| `ReportPump` called `transport.send()` while holding `lock` (blocks UI touch thread & risks AB-BA deadlock with BLE `onRadioReady`); `submitNeutral()` mutated `neutral` unlocked | `core/src/main/kotlin/app/padlink/core/ReportPumpLogic.kt`, `app/src/main/java/app/padlink/link/ReportPump.kt` | Split `prepareSend`/`commitSend`; run `transport.send()` outside `lock` on preallocated buffer; lock `submitNeutral()` | `ReportPumpAndKeysTest.busyTransportRetryAndInFlightPressArePreserved` passes |
+| Missing edge-case tests for toggle, 12 Hz turbo, floating sticks, busy-retry short taps | `core/src/test/kotlin/app/padlink/core/TouchEngineTest.kt`, `ReportPumpAndKeysTest.kt` | Added `toggleTurboAndFloatingStickEdgeCases` and `busyTransportRetryAndInFlightPressArePreserved` | `gradle :core:test` 34/34 pass |
+| `MainActivity`: composition-time state mutation on cold restore before `storageLoaded`; main-thread SAF file read; missing `jitterMs` on Play panel; early `submitNeutral` NPE risk; `onStop` disconnecting during ConnectSheet (QR/Tethering) | `app/src/main/java/app/padlink/MainActivity.kt`, `LinkController.kt`, `PlayScreen.kt`, `PlayPanel.kt` | Guarded fallback with `storageLoaded` in `LaunchedEffect`; moved import to `Dispatchers.IO`; wired `udpJitterMs` to `PlayPanelOverlay`; added `submitNeutralSafe()`; flushed storage and guarded `onStop` when `connectSheetVisible` | `:app:assembleDebug` + `:app:assembleRelease` pass |
+| `AppStorage` race between `PadLink-Udp` (`onSaveLastHost`) and UI thread + unsaved debounced edits on quick exit | `app/src/main/java/app/padlink/data/AppStorage.kt` | Synchronized job/state updates with `updateSettingsTransform` and added `flushPending()` on `onStop()` | Code inspection + compile |
+| BLE watchdog stalls ignored `recordStallLocked` return value so lesson-7 coex warning never fired on watchdog timeouts | `app/src/main/java/app/padlink/link/ble/BleSendPacer.kt` | Captured `triggerCoex` and invoked `onCoexWarning()` outside lock | Code inspection + compile |
+| `BleHidTransport` > 300 lines (325), non-volatile `gattServer`/`schema`, pairing broadcast-lag lockout, BT-off stuck rumble / unclosed server, zero-duration rumble, battery notify colliding with in-flight input | `app/src/main/java/app/padlink/link/ble/BleHidTransport.kt` | Trimmed to 297 lines; marked `@Volatile`; cleared `isPairing` on bonded CCCD write; stopped rumble & closed server on BT off; gated battery notify on `!pacer.isInFlight()` | File line count check (≤300) + compile |
+| UDP `InetAddress.getByName` on Main thread; stale `clientId` in `helloBytes`; missing source IP/port check on Welcome/Feedback/Bye; 50 ms `soTimeout` delaying +4/+12 ms retransmits; unlocked `resetState()` and `UdpLocks`; Wi-Fi lock acquired on USB mode; continuous rumble cut off at 450 ms; missing auto-reconnect to `lastHost` | `app/src/main/java/app/padlink/link/udp/UdpTransport.kt`, `UdpSocketIo.kt`, `UdpLocks.kt`, `ui/connect/UdpConnectPanel.kt`, `haptics/PadHaptics.kt` | Numeric IPv4 `getByAddress`; dynamic `clientId` rebuild; source addr/port checks; 4 ms `soTimeout` while connected; synchronized `resetState`/`UdpLocks`/`PadHaptics`; Wi-Fi-only low-latency lock; 2550 ms rumble window + periodic refresh; auto-reconnect on matching beacon | Code inspection + `:app:assembleRelease` |
+| `PadView` ignored bottom cutout in reverse portrait; `MultiTouchTestView` drew dead chrome button and left pressed caps stuck visually after `ACTION_UP` | `app/src/main/java/app/padlink/ui/play/PadView.kt`, `ui/settings/MultiTouchTestView.kt` | Subtracted `cutoutBottom` in portrait and refreshed `reduceMotion` on focus; hid chrome and used instant press/release in `MultiTouchTestView` | Code inspection + compile |
+| Editor on 360×640 dp: toolbar overlapped left/right inspector in landscape; inspector tabs & function/color chips clipped in 208 dp landscape width; sliders spammed 50 undo steps; layout name couldn't clear last char; canvas ignored display cutout | `app/src/main/java/app/padlink/ui/editor/EditorScreen.kt`, `EditorInspector.kt`, `EditorColorTab.kt`, `EditorFunctionTab.kt`, `LayoutSettingsSheet.kt`, `EditorCanvas.kt` | Bounded toolbar `widthIn(max)` away from side-docked inspector; scrollable inspector tabs & `FlowRow` chips; live+commit slider undo; local `nameInput` buffer; cutout-matched play area | `EditorEngineTest` + dp budget math + compile |
+| Rust PC receiver: `Instant::now() - 1s` panic risk; missing Windows `ENABLE_VIRTUAL_TERMINAL_PROCESSING`; QR code re-encoded on every 250 Hz `STATE` packet | `pc/src/main.rs` | Replaced with `Option<Instant>`, enabled VT processing on `STD_OUTPUT_HANDLE`, gated `render_screen` on `(best_ip, driver_missing, views)` change | Verified against `vigem-client 0.1.4` crates.io source & Win32 console API (NOT COMPILED locally: `cargo` missing) |
+| Dead code & unused resources (`ShellPlaceholder`, `rememberReduceMotion`, `GATT_FAILED`, `PROTOCOL_MODE_REPORT`, unused `PadPalette` wrappers, `SessionManager::shutdown`, 9 unused strings) | `Screen.kt`, `MotionPrefs.kt`, `BleUuids.kt`, `PadPalette.kt`, `pc/src/session.rs`, `strings.xml` | Deleted all dead code and unused strings; updated `AGENTS.md` map and added `docs/HOW_TO_EDIT.md` (24 lines) | Python scan: 0 files > 300 lines, 0 unused strings, 0 TODOs |
+
+### Verified vs Not Run
+- **Verified locally**: `gradle :core:test` (34/34 tests, 0 failures), `gradle :app:assembleDebug`, `gradle :app:assembleRelease` (R8 + `lintVitalRelease`, signed 3.37 MB APK), `vigem-client 0.1.4` exact API checked against crates.io crate source, `pc/test_golden.py` syntax + `seed/*.hex` sizes, all `.kt`/`.rs` ≤ 300 lines, 0 unused strings, 0 TODOs.
+- **Not run locally**: `cd pc && cargo test` and localhost `pc/test_golden.py` (`cargo`/`rustc` not installed on this machine; P4 remains `PARTIAL` until CI `pc` job runs on `windows-latest`); real-phone BLE/Wi-Fi/USB testing and haptics/audio feel.
