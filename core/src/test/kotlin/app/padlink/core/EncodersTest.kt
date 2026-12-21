@@ -97,8 +97,17 @@ class EncodersTest {
         val welcome = UdpPacketCodec.decode(UdpPacketCodec.encodeWelcome(7, 2, 0))
         assertEquals(UdpPacket.Welcome(7, 2, 0), welcome)
 
-        val feedback = UdpPacketCodec.decode(UdpPacketCodec.encodeFeedback(7, 1234, 200, 100))
-        assertEquals(UdpPacket.Feedback(7, 1234, 200, 100), feedback)
+        val feedback = UdpPacketCodec.decode(UdpPacketCodec.encodeFeedback(7, 1234, 200, 100, 35, 22))
+        assertEquals(UdpPacket.Feedback(7, 1234, 200, 100, 35, 22), feedback)
+
+        val feedbackV1Bytes = UdpPacketCodec.encodeFeedbackV1(7, 1234, 200, 100)
+        assertEquals(UdpPacketCodec.FEEDBACK_SIZE, feedbackV1Bytes.size)
+        val feedbackV1 = UdpPacketCodec.decode(feedbackV1Bytes)
+        assertEquals(UdpPacket.Feedback(7, 1234, 200, 100, 0, 0), feedbackV1)
+
+        val feedbackExtBytes = UdpPacketCodec.encodeFeedback(7, 1234, 200, 100, 1000, 65000)
+        assertEquals(UdpPacketCodec.FEEDBACK_EXT_SIZE, feedbackExtBytes.size)
+        assertEquals(UdpPacket.Feedback(7, 1234, 200, 100, 1000, 65000), UdpPacketCodec.decode(feedbackExtBytes))
 
         val bye = UdpPacketCodec.decode(UdpPacketCodec.encodeBye(7))
         assertEquals(UdpPacket.Bye(7), bye)

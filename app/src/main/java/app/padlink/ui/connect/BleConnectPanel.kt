@@ -7,11 +7,15 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -23,11 +27,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import app.padlink.R
 import app.padlink.core.LinkStatus
 import app.padlink.link.ble.BleFailureKind
 import app.padlink.link.ble.BlePermissions
 import app.padlink.ui.play.formatStatusText
+import app.padlink.ui.play.statusDotColor
 import app.padlink.ui.theme.PadColors
 import app.padlink.ui.theme.PadSpacing
 
@@ -38,6 +47,8 @@ internal fun BleDetailPanel(
     bleFailureKind: BleFailureKind,
     permDenied: Boolean,
     coexWarning: Boolean,
+    repairHint: Boolean,
+    bondedPcHint: Boolean,
     onRequestPerms: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onTurnOnBluetooth: () -> Unit,
@@ -99,26 +110,47 @@ internal fun BleDetailPanel(
                     }
                 }
                 status is LinkStatus.Connected -> {
-                    Text(
-                        text = formatStatusText(status),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = PadColors.Success,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PadSpacing.Xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(PadSpacing.StatusDotSize)
+                                .background(statusDotColor(status), CircleShape),
+                        )
+                        Text(
+                            text = formatStatusText(status),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PadColors.Success,
+                        )
+                    }
                     OutlinedButton(onClick = onDisconnect) {
                         Text(text = stringResource(R.string.action_disconnect_full))
                     }
                 }
                 status is LinkStatus.Waiting || status is LinkStatus.Connecting -> {
-                    Text(
-                        text = formatStatusText(status),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = stringResource(R.string.ble_pair_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PadColors.TextSecondary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PadSpacing.Xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(PadSpacing.StatusDotSize)
+                                .background(statusDotColor(status), CircleShape),
+                        )
+                        Text(
+                            text = formatStatusText(status),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PadColors.AccentDefault,
+                        )
+                    }
+                    BlePairingSteps()
+                    if (repairHint) {
+                        BleHintBanner(text = stringResource(R.string.ble_repair_timeout_hint))
+                    } else if (status is LinkStatus.Waiting && bondedPcHint) {
+                        BleHintBanner(text = stringResource(R.string.ble_bonded_pc_hint))
+                    }
                     OutlinedButton(onClick = onDisconnect) {
                         Text(text = stringResource(R.string.action_cancel))
                     }
@@ -181,5 +213,54 @@ internal fun openAppSettings(context: Context) {
     try {
         context.startActivity(intent)
     } catch (_: Throwable) {
+    }
+}
+
+@Composable
+private fun BlePairingSteps() {
+    Column(verticalArrangement = Arrangement.spacedBy(PadSpacing.Xxs)) {
+        Text(
+            text = stringResource(R.string.ble_pair_step_1),
+            style = MaterialTheme.typography.bodySmall,
+            color = PadColors.TextSecondary,
+        )
+        Text(
+            text = stringResource(R.string.ble_pair_step_2),
+            style = MaterialTheme.typography.bodySmall,
+            color = PadColors.TextSecondary,
+        )
+        Text(
+            text = stringResource(R.string.ble_pair_step_3),
+            style = MaterialTheme.typography.bodySmall,
+            color = PadColors.TextSecondary,
+        )
+        val step4 = buildAnnotatedString {
+            append(stringResource(R.string.ble_pair_step_4_prefix))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PadColors.TextPrimary)) {
+                append(stringResource(R.string.ble_pair_step_4_name))
+            }
+        }
+        Text(
+            text = step4,
+            style = MaterialTheme.typography.bodySmall,
+            color = PadColors.TextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun BleHintBanner(text: String) {
+    Surface(
+        shape = RoundedCornerShape(PadSpacing.CardRadius),
+        color = PadColors.WarningBg,
+        border = BorderStroke(PadSpacing.BorderWidth, PadColors.AccentDefault),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = PadColors.TextPrimary,
+            modifier = Modifier.padding(horizontal = PadSpacing.Sm, vertical = PadSpacing.Xs),
+        )
     }
 }

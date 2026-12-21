@@ -71,16 +71,25 @@ class ReportPump : PadStateSink {
         }
     }
 
-    fun setTransport(next: PadTransport?, minGapMs: Long) {
+    fun setTransport(next: PadTransport?, isUdp: Boolean) {
         lock.lock()
         try {
             transport = next
-            logic.minGapMs = minGapMs
+            if (isUdp) logic.configureForUdp() else logic.configureForBle()
             logic.reset()
             if (next != null) {
                 logic.submit(neutral)
             }
             wakeCondition.signal()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun packetsPerSec(): Int {
+        lock.lock()
+        return try {
+            logic.packetsPerSec(SystemClock.elapsedRealtime())
         } finally {
             lock.unlock()
         }

@@ -37,14 +37,17 @@ def main() -> int:
     assert state_pkt[8:] == golden[8:]
     sock.sendto(state_pkt, PC_ADDR)
 
-    # 3. Expect FEEDBACK echoing timeMs = 1000
+    # 3. Expect extended FEEDBACK (18 bytes) echoing timeMs = 1000
     fb, _ = sock.recvfrom(256)
-    assert len(fb) == 14 and fb[:4] == b"PL\x01\x11", f"Unexpected FEEDBACK: {fb.hex()}"
-    fb_session, echo_ms, strong, weak = struct.unpack("<IIBB", fb[4:14])
+    assert len(fb) == 18 and fb[:4] == b"PL\x01\x11", f"Unexpected FEEDBACK: {fb.hex()}"
+    fb_session, echo_ms, strong, weak, loss_permille, max_gap_ms = struct.unpack("<IIBBHH", fb[4:18])
     assert fb_session == session and echo_ms == 1000, (
         f"FEEDBACK mismatch: session=0x{fb_session:08X} echo={echo_ms}"
     )
-    print(f"FEEDBACK ok: echoTimeMs={echo_ms} strong={strong} weak={weak}")
+    print(
+        f"FEEDBACK ok: echoTimeMs={echo_ms} strong={strong} weak={weak} "
+        f"loss={loss_permille}‰ maxGap={max_gap_ms}ms"
+    )
 
     # 4. BYE
     bye = bytes([0x50, 0x4C, 0x01, 0x12]) + struct.pack("<I", session)

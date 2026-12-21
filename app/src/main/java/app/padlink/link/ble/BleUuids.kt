@@ -64,6 +64,13 @@ class BleCccdStore(context: Context) {
 
     /** Nothing saved for a bonded host counts as enabled. */
     fun isEnabledOrDefault(address: String): Boolean = prefs.getBoolean(address, true)
+
+    /** True only when an enabled CCCD entry is explicitly persisted for [address]. */
+    fun isSavedEnabled(address: String): Boolean = prefs.contains(address) && prefs.getBoolean(address, false)
+
+    fun clear(address: String) {
+        prefs.edit().remove(address).apply()
+    }
 }
 
 object BlePermissions {

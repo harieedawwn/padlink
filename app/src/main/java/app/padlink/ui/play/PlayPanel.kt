@@ -28,21 +28,33 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.padlink.R
 import app.padlink.core.Layout
+import app.padlink.core.LinkMetrics
 import app.padlink.core.LinkStatus
 import app.padlink.data.OrientationMode
+import app.padlink.link.LinkMode
 import app.padlink.ui.theme.PadColors
 import app.padlink.ui.theme.PadSpacing
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayPanelOverlay(
     status: LinkStatus,
     jitterMs: Int? = null,
+    linkMode: LinkMode = LinkMode.NONE,
+    metrics: LinkMetrics = LinkMetrics(),
+    readPps: () -> Int = { metrics.packetsPerSec },
     layouts: List<Layout>,
     activeLayoutId: String,
     orientation: OrientationMode,
@@ -54,6 +66,14 @@ fun PlayPanelOverlay(
     onSelectOrientation: (OrientationMode) -> Unit,
     onExit: () -> Unit,
 ) {
+    var livePps by remember { mutableIntStateOf(readPps()) }
+    LaunchedEffect(status) {
+        while (true) {
+            livePps = readPps()
+            delay(500L)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -133,6 +153,24 @@ fun PlayPanelOverlay(
                     }
                 }
 
+                if (status is LinkStatus.Connected) {
+                    val isUdp = linkMode == LinkMode.WIFI || linkMode == LinkMode.USB
+                    val metricsLine = if (isUdp) {
+                        val med = metrics.rttMedianMs ?: status.rttMs ?: 0
+                        val p95 = metrics.rttP95Ms ?: med
+                        val lossPct = (metrics.lossPermille ?: 0) / 10.0
+                        val lossText = String.format(Locale.forLanguageTag("vi-VN"), "%.1f%%", lossPct)
+                        stringResource(R.string.play_metrics_udp, med, p95, livePps, lossText)
+                    } else {
+                        stringResource(R.string.play_metrics_pps, livePps)
+                    }
+                    Text(
+                        text = metricsLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PadColors.TextSecondary,
+                    )
+                }
+
                 HorizontalDivider(color = PadColors.Border)
 
                 // Switch layout
@@ -173,6 +211,24 @@ fun PlayPanelOverlay(
                             shape = RoundedCornerShape(PadSpacing.PillRadius),
                         )
                     }
+                }
+
+                if (status is LinkStatus.Connected) {
+                    val isUdp = linkMode == LinkMode.WIFI || linkMode == LinkMode.USB
+                    val metricsLine = if (isUdp) {
+                        val med = metrics.rttMedianMs ?: status.rttMs ?: 0
+                        val p95 = metrics.rttP95Ms ?: med
+                        val lossPct = (metrics.lossPermille ?: 0) / 10.0
+                        val lossText = String.format(Locale.forLanguageTag("vi-VN"), "%.1f%%", lossPct)
+                        stringResource(R.string.play_metrics_udp, med, p95, livePps, lossText)
+                    } else {
+                        stringResource(R.string.play_metrics_pps, livePps)
+                    }
+                    Text(
+                        text = metricsLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PadColors.TextSecondary,
+                    )
                 }
 
                 HorizontalDivider(color = PadColors.Border)

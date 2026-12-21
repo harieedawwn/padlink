@@ -10,6 +10,15 @@ sealed class LinkStatus {
     data class Error(val reason: String) : LinkStatus()
 }
 
+data class LinkMetrics(
+    val rttMedianMs: Int? = null,
+    val rttP95Ms: Int? = null,
+    val jitterMs: Int? = null,
+    val packetsPerSec: Int = 0,
+    val lossPermille: Int? = null,
+    val maxGapMs: Int? = null,
+)
+
 interface PadTransport {
     val status: StateFlow<LinkStatus>
     fun start()

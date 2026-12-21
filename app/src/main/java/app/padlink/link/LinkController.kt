@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.padlink.core.DiscoveredPc
+import app.padlink.core.LinkMetrics
 import app.padlink.core.LinkStatus
-import app.padlink.core.ReportPumpLogic
 import app.padlink.data.AppSettings
 import app.padlink.haptics.PadHaptics
 import app.padlink.link.ble.BleFailureKind
@@ -55,12 +55,16 @@ object LinkController {
 
     val bleFailureKind: StateFlow<BleFailureKind> get() = ble.failureKind
     val bleCoexWarning: StateFlow<Boolean> get() = ble.coexWarning
+    val bleRepairHint: StateFlow<Boolean> get() = ble.repairHint
+    val bleBondedPcHint: StateFlow<Boolean> get() = ble.bondedPcHint
     val discoveredPcs: StateFlow<List<DiscoveredPc>> get() = udp.discoveredPcs
     val udpJitterMs: StateFlow<Int?> get() = udp.jitterMs
+    val udpMetrics: StateFlow<LinkMetrics> get() = udp.metrics
     val udpNoBeaconFallback: StateFlow<Boolean> get() = udp.noBeaconFallback
 
     var onSaveClientId: (Int) -> Unit = {}
     var onSaveLastHost: (String) -> Unit = {}
+    var onSaveBtAdapterName: (String) -> Unit = {}
 
     fun ensureInitialized(context: Context) {
         if (initialized) return
@@ -70,6 +74,7 @@ object LinkController {
             pump = ReportPump()
             haptics = PadHaptics(appCtx)
             ble = BleHidTransport(appCtx, onRadioReady = { pump.notifyRadioReady() })
+            ble.onPersistAdapterName = { name -> onSaveBtAdapterName(name) }
             ble.onRumble = { strong, weak -> haptics.setRumble(strong, weak) }
             udp = UdpTransport(
                 appContext = appCtx,
@@ -79,6 +84,7 @@ object LinkController {
                         onSaveLastHost(value)
                     }
                 },
+                packetsPerSecProvider = { pump.packetsPerSec() },
             )
             udp.onRumble = { strong, weak -> haptics.setRumble(strong, weak) }
             scope.launch {
@@ -178,11 +184,21 @@ object LinkController {
         if (initialized) ble.dismissCoexWarning()
     }
 
+    fun currentPacketsPerSec(): Int = if (initialized) pump.packetsPerSec() else 0
+
+    fun isHostOnWifiSubnet(host: String): Boolean = initialized && udp.isHostOnWifiSubnet(host)
+
+    fun restoreStaleBleNameIfNeeded(savedName: String) {
+        if (initialized) ble.restoreStaleAdapterName(savedName)
+    }
+
+    fun formatConnectionLog(context: Context): String = ConnectionLog.formatReport(context)
+
     internal fun attachBleToPump() {
         udp.stop()
         _mode.value = LinkMode.BLE
         pump.start()
-        pump.setTransport(ble, ReportPumpLogic.BLE_MIN_GAP_MS)
+        pump.setTransport(ble, isUdp = false)
         _status.value = ble.status.value
     }
 
@@ -190,12 +206,12 @@ object LinkController {
         ble.stop()
         _mode.value = if (udpMode == UdpMode.USB) LinkMode.USB else LinkMode.WIFI
         pump.start()
-        pump.setTransport(udp, ReportPumpLogic.UDP_MIN_GAP_MS)
+        pump.setTransport(udp, isUdp = true)
         _status.value = udp.status.value
     }
 
     internal fun stopAllTransports() {
-        pump.setTransport(null, ReportPumpLogic.BLE_MIN_GAP_MS)
+        pump.setTransport(null, isUdp = false)
         ble.stop()
         udp.stop()
         _mode.value = LinkMode.NONE

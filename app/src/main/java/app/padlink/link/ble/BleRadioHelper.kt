@@ -2,6 +2,7 @@ package app.padlink.link.ble
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -18,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import app.padlink.link.ConnectionLog
 
 /**
  * Handles BLE LE HID advertising (with scan-response name fallback),
@@ -33,6 +35,7 @@ internal class BleRadioHelper(
     private val onBluetoothOn: () -> Unit,
     private val onBondStateChanged: (BluetoothDevice, Int) -> Unit,
     private val onBatteryChanged: () -> Unit,
+    private val onLocalNameChanged: (String?) -> Unit,
 ) {
     private var advertiser: BluetoothLeAdvertiser? = null
     private var priorityGatt: BluetoothGatt? = null
@@ -65,9 +68,11 @@ internal class BleRadioHelper(
         return try {
             adv.startAdvertising(settings, data, scanResponse, advertiseCallback)
             advertising = true
+            ConnectionLog.record("ble_adv_start includeName=$includeName")
             true
         } catch (_: Throwable) {
             advertising = false
+            ConnectionLog.record("ble_adv_start_exception includeName=$includeName")
             false
         }
     }
@@ -76,12 +81,31 @@ internal class BleRadioHelper(
     fun stopAdvertising() {
         if (!advertising) return
         advertising = false
+        ConnectionLog.record("ble_adv_stop")
         try {
             if (BlePermissions.hasAll(appCtx)) {
                 advertiser?.stopAdvertising(advertiseCallback)
             }
         } catch (_: Throwable) {
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun hasBondedComputer(adapter: BluetoothAdapter): Boolean {
+        if (!BlePermissions.hasAll(appCtx)) return false
+        return try {
+            adapter.bondedDevices?.any { dev ->
+                dev.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER
+            } == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun hasBondedComputerIfEnabled(): Boolean {
+        val mgr = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = mgr?.adapter?.takeIf { it.isEnabled } ?: return false
+        return hasBondedComputer(adapter)
     }
 
     @Suppress("DEPRECATION")
@@ -110,6 +134,7 @@ internal class BleRadioHelper(
         if (receiversRegistered) return
         val filter = IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
@@ -128,12 +153,16 @@ internal class BleRadioHelper(
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-            handler.post { onAdvertisingStarted() }
+            handler.post {
+                ConnectionLog.record("ble_adv_ok")
+                onAdvertisingStarted()
+            }
         }
 
         override fun onStartFailure(errorCode: Int) {
             handler.post {
                 advertising = false
+                ConnectionLog.record("ble_adv_fail code=$errorCode")
                 if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE && !retriedWithoutName) {
                     val mgr = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
                     val adapter = mgr?.adapter
@@ -165,10 +194,20 @@ internal class BleRadioHelper(
                     val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                     // lesson 6: turning Bluetooth off and on rebuilds GATT server and advertising on STATE_ON.
                     if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
-                        handler.post { onBluetoothOff() }
+                        handler.post {
+                            ConnectionLog.record("ble_bt_state state=$state")
+                            onBluetoothOff()
+                        }
                     } else if (state == BluetoothAdapter.STATE_ON) {
-                        handler.post { onBluetoothOn() }
+                        handler.post {
+                            ConnectionLog.record("ble_bt_state state=ON")
+                            onBluetoothOn()
+                        }
                     }
+                }
+                BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED -> {
+                    val name = intent.getStringExtra(BluetoothAdapter.EXTRA_LOCAL_NAME)
+                    handler.post { onLocalNameChanged(name) }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     val dev = getParcelableDevice(intent) ?: return

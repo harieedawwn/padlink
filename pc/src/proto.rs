@@ -13,7 +13,8 @@ pub const TYPE_BYE: u8 = 0x12;
 
 pub const STATE_SIZE: usize = 28;
 pub const WELCOME_SIZE: usize = 10;
-pub const FEEDBACK_SIZE: usize = 14;
+pub const FEEDBACK_SIZE_V1: usize = 14;
+pub const FEEDBACK_SIZE: usize = 18;
 pub const BYE_SIZE: usize = 8;
 pub const MAX_NAME_BYTES: usize = 32;
 
@@ -59,6 +60,8 @@ pub enum Packet {
         echo_time_ms: u32,
         strong: u8,
         weak: u8,
+        loss_permille: u16,
+        max_gap_ms: u16,
     },
     Bye {
         session: u32,
@@ -111,14 +114,21 @@ pub fn decode(bytes: &[u8]) -> Option<Packet> {
             })
         }
         TYPE_FEEDBACK => {
-            if bytes.len() != FEEDBACK_SIZE {
+            if bytes.len() != FEEDBACK_SIZE_V1 && bytes.len() != FEEDBACK_SIZE {
                 return None;
             }
+            let (loss_permille, max_gap_ms) = if bytes.len() == FEEDBACK_SIZE {
+                (read_u16(bytes, 14), read_u16(bytes, 16))
+            } else {
+                (0, 0)
+            };
             Some(Packet::Feedback {
                 session: read_u32(bytes, 4),
                 echo_time_ms: read_u32(bytes, 8),
                 strong: bytes[12],
                 weak: bytes[13],
+                loss_permille,
+                max_gap_ms,
             })
         }
         TYPE_BYE => {
@@ -171,8 +181,28 @@ pub fn encode_state(session: u32, seq: u32, time_ms: u32, state: &GamepadState) 
     out
 }
 
-pub fn encode_feedback(session: u32, echo_time_ms: u32, strong: u8, weak: u8) -> Vec<u8> {
+pub fn encode_feedback(
+    session: u32,
+    echo_time_ms: u32,
+    strong: u8,
+    weak: u8,
+    loss_permille: u16,
+    max_gap_ms: u16,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(FEEDBACK_SIZE);
+    out.extend_from_slice(&[MAGIC[0], MAGIC[1], VERSION, TYPE_FEEDBACK]);
+    out.extend_from_slice(&session.to_le_bytes());
+    out.extend_from_slice(&echo_time_ms.to_le_bytes());
+    out.push(strong);
+    out.push(weak);
+    out.extend_from_slice(&loss_permille.to_le_bytes());
+    out.extend_from_slice(&max_gap_ms.to_le_bytes());
+    out
+}
+
+#[cfg(test)]
+pub fn encode_feedback_v1(session: u32, echo_time_ms: u32, strong: u8, weak: u8) -> Vec<u8> {
+    let mut out = Vec::with_capacity(FEEDBACK_SIZE_V1);
     out.extend_from_slice(&[MAGIC[0], MAGIC[1], VERSION, TYPE_FEEDBACK]);
     out.extend_from_slice(&session.to_le_bytes());
     out.extend_from_slice(&echo_time_ms.to_le_bytes());

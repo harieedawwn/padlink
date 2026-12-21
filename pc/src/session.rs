@@ -3,7 +3,9 @@ use crate::proto::{
     WELCOME_OK,
 };
 use crate::sink::{DriverStatus, PadSink, SinkError};
-use std::net::SocketAddr;
+pub use crate::slot::SlotView;
+use crate::slot::{PendingState, SlotEntry};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 pub const MAX_SLOTS: usize = 4;
@@ -14,29 +16,6 @@ pub const FEEDBACK_INTERVAL: Duration = Duration::from_millis(200);
 pub struct OutgoingPacket {
     pub to: SocketAddr,
     pub bytes: Vec<u8>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SlotView {
-    pub slot: u8,
-    pub name: String,
-    pub connected: bool,
-}
-
-struct SlotEntry {
-    slot: u8,
-    client_id: u32,
-    name: String,
-    addr: Option<SocketAddr>,
-    session: u32,
-    has_seq: bool,
-    last_seq: u32,
-    last_time_ms: u32,
-    last_state_at: Instant,
-    last_feedback_at: Instant,
-    last_rumble: (u8, u8),
-    plugged: bool,
-    neutral_sent: bool,
 }
 
 pub fn is_seq_newer(seq: u32, last: u32) -> bool {
@@ -61,14 +40,23 @@ impl SessionManager {
         self.slots
             .iter()
             .filter_map(|opt| opt.as_ref())
-            .map(|e| SlotView {
-                slot: e.slot,
-                name: e.name.clone(),
-                connected: e.plugged,
+            .map(|e| SlotView { slot: e.slot, name: e.name.clone(), connected: e.plugged })
+            .collect()
+    }
+
+    pub fn active_client_ips(&self) -> Vec<Ipv4Addr> {
+        self.slots
+            .iter()
+            .filter_map(|opt| opt.as_ref())
+            .filter(|e| e.plugged)
+            .filter_map(|e| match e.addr?.ip() {
+                IpAddr::V4(v4) => Some(v4),
+                IpAddr::V6(_) => None,
             })
             .collect()
     }
 
+    #[allow(dead_code)]
     pub fn handle_packet(
         &mut self,
         src: SocketAddr,
@@ -76,22 +64,36 @@ impl SessionManager {
         now: Instant,
         sink: &mut dyn PadSink,
     ) -> Vec<OutgoingPacket> {
+        self.handle_batch(&[(src, pkt)], now, sink)
+    }
+
+    /// Processes a drained batch of packets, coalescing contiguous STATE packets per slot while
+    /// preserving any button press that appeared only in a skipped packet.
+    pub fn handle_batch(
+        &mut self,
+        batch: &[(SocketAddr, Packet)],
+        now: Instant,
+        sink: &mut dyn PadSink,
+    ) -> Vec<OutgoingPacket> {
         let mut out = Vec::new();
-        match pkt {
-            Packet::Hello { client_id, name } => {
-                self.handle_hello(src, client_id, name, now, sink, &mut out);
+        let mut pending: [Option<PendingState>; MAX_SLOTS] = [None; MAX_SLOTS];
+        for (src, pkt) in batch {
+            match pkt {
+                Packet::State { session, seq, time_ms, state } => {
+                    self.accumulate_state(*src, *session, *seq, *time_ms, *state, now, &mut pending);
+                }
+                Packet::Hello { client_id, name } => {
+                    self.flush_pending(&mut pending, now, sink, &mut out);
+                    self.handle_hello(*src, *client_id, name.clone(), now, sink, &mut out);
+                }
+                Packet::Bye { session } => {
+                    self.flush_pending(&mut pending, now, sink, &mut out);
+                    self.handle_bye(*src, *session, sink);
+                }
+                Packet::Beacon { .. } | Packet::Welcome { .. } | Packet::Feedback { .. } => {}
             }
-            Packet::State {
-                session,
-                seq,
-                time_ms,
-                state,
-            } => {
-                self.handle_state(src, session, seq, time_ms, state, now, sink);
-            }
-            Packet::Bye { session } => self.handle_bye(src, session, sink),
-            Packet::Beacon { .. } | Packet::Welcome { .. } | Packet::Feedback { .. } => {}
         }
+        self.flush_pending(&mut pending, now, sink, &mut out);
         out
     }
 
@@ -108,33 +110,111 @@ impl SessionManager {
                 entry.plugged = false;
                 entry.session = 0;
                 entry.addr = None;
+                entry.last_applied_buttons = 0;
                 entry.neutral_sent = true;
                 continue;
             }
             if silent >= NEUTRAL_TIMEOUT && !entry.neutral_sent {
                 let _ = sink.update(entry.slot, &GamepadState::default());
+                entry.last_applied_buttons = 0;
                 entry.neutral_sent = true;
             }
-            if let Some(addr) = entry.addr {
-                let rumble = sink.rumble(entry.slot).unwrap_or(entry.last_rumble);
-                let changed = rumble != entry.last_rumble;
-                let due = now.saturating_duration_since(entry.last_feedback_at) >= FEEDBACK_INTERVAL;
-                if changed || due {
-                    entry.last_rumble = rumble;
-                    entry.last_feedback_at = now;
-                    out.push(OutgoingPacket {
-                        to: addr,
-                        bytes: proto::encode_feedback(
-                            entry.session,
-                            entry.last_time_ms,
-                            rumble.0,
-                            rumble.1,
-                        ),
-                    });
-                }
-            }
+            // echo_time_ms = 0 for tick() so PC hold time never inflates RTT.
+            Self::maybe_push_feedback(entry, 0, now, sink, &mut out, false);
         }
         out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn accumulate_state(
+        &mut self,
+        src: SocketAddr,
+        session: u32,
+        seq: u32,
+        time_ms: u32,
+        state: GamepadState,
+        now: Instant,
+        pending: &mut [Option<PendingState>; MAX_SLOTS],
+    ) {
+        let Some(idx) = self.slots.iter().position(|opt| {
+            opt.as_ref().is_some_and(|e| e.plugged && e.session == session && e.addr == Some(src))
+        }) else {
+            return;
+        };
+        let entry = self.slots[idx].as_mut().unwrap();
+        if entry.has_seq && !is_seq_newer(seq, entry.last_seq) {
+            return;
+        }
+        let (seq_delta, gap_ms) = if entry.has_seq {
+            let delta = seq.wrapping_sub(entry.last_seq);
+            let gap = now.saturating_duration_since(entry.last_state_at).as_millis().min(u16::MAX as u128) as u16;
+            (delta, Some(gap))
+        } else {
+            (1, None)
+        };
+        entry.has_seq = true;
+        entry.last_seq = seq;
+        entry.last_time_ms = time_ms;
+        entry.last_state_at = now;
+        entry.neutral_sent = false;
+        entry.stats.record(seq_delta, gap_ms, now);
+
+        let slot_pending = pending[idx].get_or_insert(PendingState {
+            newest: state,
+            rising_edges: 0,
+            running_buttons: entry.last_applied_buttons,
+        });
+        slot_pending.rising_edges |= state.buttons & !slot_pending.running_buttons;
+        slot_pending.running_buttons = state.buttons;
+        slot_pending.newest = state;
+    }
+
+    fn flush_pending(
+        &mut self,
+        pending: &mut [Option<PendingState>; MAX_SLOTS],
+        now: Instant,
+        sink: &mut dyn PadSink,
+        out: &mut Vec<OutgoingPacket>,
+    ) {
+        for (idx, item) in pending.iter_mut().enumerate() {
+            let Some(ps) = item.take() else { continue };
+            let Some(entry) = self.slots[idx].as_mut() else { continue };
+            let missed = ps.rising_edges & !ps.newest.buttons;
+            if missed != 0 {
+                let mut pulse = ps.newest;
+                pulse.buttons |= missed;
+                let _ = sink.update(entry.slot, &pulse);
+            }
+            let _ = sink.update(entry.slot, &ps.newest);
+            entry.last_applied_buttons = ps.newest.buttons;
+            let echo_ms = entry.last_time_ms;
+            Self::maybe_push_feedback(entry, echo_ms, now, sink, out, true);
+        }
+    }
+
+    fn maybe_push_feedback(
+        entry: &mut SlotEntry,
+        echo_time_ms: u32,
+        now: Instant,
+        sink: &mut dyn PadSink,
+        out: &mut Vec<OutgoingPacket>,
+        send_if_first: bool,
+    ) {
+        let Some(addr) = entry.addr else { return };
+        let rumble = sink.rumble(entry.slot).unwrap_or(entry.last_rumble);
+        let changed = rumble != entry.last_rumble;
+        let first = send_if_first && !entry.has_sent_feedback;
+        let due = now.saturating_duration_since(entry.last_feedback_at) >= FEEDBACK_INTERVAL;
+        if changed || first || due {
+            entry.last_rumble = rumble;
+            entry.last_feedback_at = now;
+            entry.has_sent_feedback = true;
+            let (loss_permille, max_gap_ms) = entry.stats.metrics(now);
+            out.push(OutgoingPacket {
+                to: addr,
+                bytes: proto::encode_feedback(entry.session, echo_time_ms, rumble.0, rumble.1, loss_permille, max_gap_ms),
+            });
+        }
     }
 
     fn alloc_session(&mut self) -> u32 {
@@ -147,10 +227,7 @@ impl SessionManager {
     }
 
     fn push_refusal(out: &mut Vec<OutgoingPacket>, to: SocketAddr, status: u8) {
-        out.push(OutgoingPacket {
-            to,
-            bytes: proto::encode_welcome(0, 0, status),
-        });
+        out.push(OutgoingPacket { to, bytes: proto::encode_welcome(0, 0, status) });
     }
 
     fn map_sink_err(err: SinkError) -> u8 {
@@ -174,12 +251,7 @@ impl SessionManager {
             DriverStatus::Error => return Self::push_refusal(out, src, WELCOME_DRIVER_ERROR),
             DriverStatus::Ready => {}
         }
-
-        if let Some(idx) = self
-            .slots
-            .iter()
-            .position(|opt| opt.as_ref().is_some_and(|e| e.client_id == client_id))
-        {
+        if let Some(idx) = self.slots.iter().position(|opt| opt.as_ref().is_some_and(|e| e.client_id == client_id)) {
             let session = self.alloc_session();
             let entry = self.slots[idx].as_mut().unwrap();
             if !entry.plugged {
@@ -190,23 +262,10 @@ impl SessionManager {
             } else {
                 let _ = sink.update(entry.slot, &GamepadState::default());
             }
-            entry.name = name;
-            entry.addr = Some(src);
-            entry.session = session;
-            entry.has_seq = false;
-            entry.last_seq = 0;
-            entry.last_time_ms = 0;
-            entry.last_state_at = now;
-            entry.last_feedback_at = now;
-            entry.last_rumble = (0, 0);
-            entry.neutral_sent = false;
-            out.push(OutgoingPacket {
-                to: src,
-                bytes: proto::encode_welcome(session, entry.slot, WELCOME_OK),
-            });
+            entry.reset_for_hello(name, src, session, now);
+            out.push(OutgoingPacket { to: src, bytes: proto::encode_welcome(session, entry.slot, WELCOME_OK) });
             return;
         }
-
         let Some(idx) = self.slots.iter().position(|opt| opt.is_none()) else {
             return Self::push_refusal(out, src, WELCOME_FULL);
         };
@@ -215,61 +274,13 @@ impl SessionManager {
             return Self::push_refusal(out, src, Self::map_sink_err(e));
         }
         let session = self.alloc_session();
-        self.slots[idx] = Some(SlotEntry {
-            slot: slot_num,
-            client_id,
-            name,
-            addr: Some(src),
-            session,
-            has_seq: false,
-            last_seq: 0,
-            last_time_ms: 0,
-            last_state_at: now,
-            last_feedback_at: now,
-            last_rumble: (0, 0),
-            plugged: true,
-            neutral_sent: false,
-        });
-        out.push(OutgoingPacket {
-            to: src,
-            bytes: proto::encode_welcome(session, slot_num, WELCOME_OK),
-        });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn handle_state(
-        &mut self,
-        src: SocketAddr,
-        session: u32,
-        seq: u32,
-        time_ms: u32,
-        state: GamepadState,
-        now: Instant,
-        sink: &mut dyn PadSink,
-    ) {
-        let Some(entry) = self
-            .slots
-            .iter_mut()
-            .flatten()
-            .find(|e| e.plugged && e.session == session && e.addr == Some(src))
-        else {
-            return;
-        };
-        if entry.has_seq && !is_seq_newer(seq, entry.last_seq) {
-            return;
-        }
-        entry.has_seq = true;
-        entry.last_seq = seq;
-        entry.last_time_ms = time_ms;
-        entry.last_state_at = now;
-        entry.neutral_sent = false;
-        let _ = sink.update(entry.slot, &state);
+        self.slots[idx] = Some(SlotEntry::new(slot_num, client_id, name, src, session, now));
+        out.push(OutgoingPacket { to: src, bytes: proto::encode_welcome(session, slot_num, WELCOME_OK) });
     }
 
     fn handle_bye(&mut self, src: SocketAddr, session: u32, sink: &mut dyn PadSink) {
         if let Some(idx) = self.slots.iter().position(|opt| {
-            opt.as_ref()
-                .is_some_and(|e| e.plugged && e.session == session && e.addr == Some(src))
+            opt.as_ref().is_some_and(|e| e.plugged && e.session == session && e.addr == Some(src))
         }) {
             let entry = self.slots[idx].take().unwrap();
             let _ = sink.update(entry.slot, &GamepadState::default());

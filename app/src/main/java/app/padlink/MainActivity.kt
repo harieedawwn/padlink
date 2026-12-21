@@ -67,8 +67,11 @@ class MainActivity : ComponentActivity() {
             val linkStatus by LinkController.status.collectAsStateWithLifecycle()
             val bleFailureKind by LinkController.bleFailureKind.collectAsStateWithLifecycle()
             val coexWarning by LinkController.bleCoexWarning.collectAsStateWithLifecycle()
+            val bleRepairHint by LinkController.bleRepairHint.collectAsStateWithLifecycle()
+            val bleBondedPcHint by LinkController.bleBondedPcHint.collectAsStateWithLifecycle()
             val discoveredPcs by LinkController.discoveredPcs.collectAsStateWithLifecycle()
             val udpJitterMs by LinkController.udpJitterMs.collectAsStateWithLifecycle()
+            val udpMetrics by LinkController.udpMetrics.collectAsStateWithLifecycle()
             val udpNoBeaconFallback by LinkController.udpNoBeaconFallback.collectAsStateWithLifecycle()
 
             var screen by rememberSaveable(stateSaver = Screen.Saver) { mutableStateOf<Screen>(Screen.Home) }
@@ -113,6 +116,15 @@ class MainActivity : ComponentActivity() {
                 }
                 LinkController.onSaveLastHost = { host ->
                     storage.updateSettingsTransform { cur -> if (cur.lastHost != host) cur.copy(lastHost = host) else cur }
+                }
+                LinkController.onSaveBtAdapterName = { name ->
+                    storage.updateSettingsNow { cur -> if (cur.savedBtAdapterName != name) cur.copy(savedBtAdapterName = name) else cur }
+                }
+            }
+
+            LaunchedEffect(storageLoaded) {
+                if (storageLoaded) {
+                    LinkController.restoreStaleBleNameIfNeeded(storage.settings.value.savedBtAdapterName)
                 }
             }
 
@@ -168,6 +180,8 @@ class MainActivity : ComponentActivity() {
                             PlayScreen(
                                 layout = activeLayout, allLayouts = layouts, settings = settings,
                                 catalog = themeCatalog, status = linkStatus, jitterMs = udpJitterMs,
+                                linkMode = linkMode, metrics = udpMetrics,
+                                readPps = LinkController::currentPacketsPerSec,
                                 coexWarning = coexWarning,
                                 onDismissCoexWarning = LinkController::dismissCoexWarning,
                                 stateSink = LinkController.pump, haptics = LinkController.haptics,
@@ -218,6 +232,8 @@ class MainActivity : ComponentActivity() {
                         status = linkStatus,
                         bleFailureKind = bleFailureKind,
                         coexWarning = coexWarning,
+                        bleRepairHint = bleRepairHint,
+                        bleBondedPcHint = bleBondedPcHint,
                         discoveredPcs = discoveredPcs,
                         jitterMs = udpJitterMs,
                         noBeaconFallback = udpNoBeaconFallback,

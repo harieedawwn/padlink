@@ -96,6 +96,19 @@ class AppStorage(private val appContext: Context) {
         }
     }
 
+    /** Immediately writes updated settings to disk so crash-recovery fields survive before radio calls. */
+    fun updateSettingsNow(transform: (AppSettings) -> AppSettings) {
+        synchronized(saveLock) {
+            val next = transform(_settings.value)
+            if (next == _settings.value) return
+            _settings.value = next
+            settingsDirty = false
+            saveSettingsJob?.cancel()
+            saveSettingsJob = null
+        }
+        persistSettingsNow()
+    }
+
     fun flushPending() {
         synchronized(saveLock) {
             if (layoutsDirty) {

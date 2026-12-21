@@ -58,15 +58,39 @@ fn control_packets_roundtrip() {
         })
     );
     assert_eq!(
-        decode(&encode_feedback(7, 1234, 200, 100)),
+        decode(&encode_feedback_v1(7, 1234, 200, 100)),
         Some(Packet::Feedback {
             session: 7,
             echo_time_ms: 1234,
             strong: 200,
             weak: 100,
+            loss_permille: 0,
+            max_gap_ms: 0,
+        })
+    );
+    assert_eq!(
+        decode(&encode_feedback(7, 1234, 200, 100, 42, 37)),
+        Some(Packet::Feedback {
+            session: 7,
+            echo_time_ms: 1234,
+            strong: 200,
+            weak: 100,
+            loss_permille: 42,
+            max_gap_ms: 37,
         })
     );
     assert_eq!(decode(&encode_bye(7)), Some(Packet::Bye { session: 7 }));
+}
+
+#[test]
+fn feedback_rejects_wrong_lengths() {
+    assert_eq!(decode(&encode_feedback_v1(7, 1, 0, 0)[..13]), None);
+    let mut bad16 = encode_feedback_v1(7, 1, 0, 0);
+    bad16.extend_from_slice(&[0, 0]);
+    assert_eq!(decode(&bad16), None);
+    let mut bad19 = encode_feedback(7, 1, 0, 0, 0, 0);
+    bad19.push(0);
+    assert_eq!(decode(&bad19), None);
 }
 
 #[test]

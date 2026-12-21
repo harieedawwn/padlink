@@ -131,4 +131,124 @@ class ReportPumpAndKeysTest {
         assertTrue(pump.prepareSend(now, out))
         assertEquals(0, out.buttons)
     }
+
+    @Test
+    fun udpStickMovementHasNoRepeatsAndCapsAt125Pps() {
+        var now = 0L
+        val pump = ReportPumpLogic(clockMs = { now }).apply { configureForUdp() }
+        val sentTimes = mutableListOf<Long>()
+        val send: (PadState) -> Boolean = { sentTimes.add(now); true }
+
+        // Initial neutral send at t=0
+        pump.submit(PadState())
+        assertTrue(pump.step(now, send))
+
+        // Simulate 1000 ms of 240 Hz stick movement (~every 4 ms)
+        sentTimes.clear()
+        for (t in 1L..1000L) {
+            now = t
+            if (t % 4L == 0L) {
+                pump.submit(PadState(lx = ((t % 100L) / 100f)))
+            }
+            pump.step(now, send)
+        }
+        assertTrue(sentTimes.size <= 125, "Expected <= 125 pkt/s, got ${sentTimes.size}")
+
+        // Verify no +4/+12 ms repeat after a single stick change (check inside activeRepeatMs=150 ms)
+        now = 1012L
+        pump.submit(PadState(lx = 0.77f))
+        assertTrue(pump.step(now, send))
+        val afterStick = sentTimes.size
+        for (t in 1013L..1100L) {
+            now = t
+            pump.step(now, send)
+        }
+        assertEquals(afterStick, sentTimes.size, "Stick movement must not emit repeats")
+    }
+
+    @Test
+    fun udpButtonChangeBypassesGapWithTwoRepeatsAndTriggerSlideHasNone() {
+        var now = 0L
+        val pump = ReportPumpLogic(clockMs = { now }).apply { configureForUdp() }
+        val sentEvents = mutableListOf<Pair<Long, PadState>>()
+        val send: (PadState) -> Boolean = { s ->
+            sentEvents.add(now to PadState().apply { copyFrom(s) })
+            true
+        }
+
+        pump.submit(PadState())
+        assertTrue(pump.step(now, send))
+
+        // Stick move at t=10
+        now = 10L
+        pump.submit(PadState(lx = 0.5f))
+        assertTrue(pump.step(now, send))
+
+        // Button A press at t=12 (only 2 ms after stick move) must bypass 8 ms gap
+        now = 12L
+        pump.submit(PadState(buttons = Btn.A, lx = 0.5f))
+        assertTrue(pump.step(now, send))
+        assertEquals(Btn.A, sentEvents.last().second.buttons)
+
+        // Advance clock to t=60; should send exactly 2 repeats at +4 ms (16) and +12 ms (24)
+        val countAtPress = sentEvents.size
+        for (t in 13L..60L) {
+            now = t
+            pump.step(now, send)
+        }
+        assertEquals(countAtPress + 2, sentEvents.size)
+        assertEquals(16L, sentEvents[countAtPress].first)
+        assertEquals(24L, sentEvents[countAtPress + 1].first)
+
+        // Trigger crossing 0 (0 -> 0.2) is discrete: immediate send + 2 repeats
+        now = 61L
+        pump.submit(PadState(buttons = Btn.A, lx = 0.5f, lt = 0.2f))
+        assertTrue(pump.step(now, send))
+        val countAtTrig0 = sentEvents.size
+        for (t in 62L..100L) {
+            now = t
+            pump.step(now, send)
+        }
+        assertEquals(countAtTrig0 + 2, sentEvents.size)
+
+        // Trigger sliding above 0 (0.2 -> 0.6) is NOT discrete: no repeats
+        now = 110L
+        pump.submit(PadState(buttons = Btn.A, lx = 0.5f, lt = 0.6f))
+        assertTrue(pump.step(now, send))
+        val countAtSlide = sentEvents.size
+        for (t in 111L..200L) {
+            now = t
+            pump.step(now, send)
+        }
+        assertEquals(countAtSlide, sentEvents.size, "Trigger slide without crossing 0 must not repeat")
+    }
+
+    @Test
+    fun udpHardCap200PpsHoldsUnderHeavySpam() {
+        var now = 0L
+        val pump = ReportPumpLogic(clockMs = { now }).apply { configureForUdp() }
+        val sentTimes = mutableListOf<Long>()
+        val send: (PadState) -> Boolean = { sentTimes.add(now); true }
+
+        var toggle = false
+        for (t in 0L..2500L) {
+            now = t
+            toggle = !toggle
+            pump.submit(PadState(buttons = if (toggle) Btn.A else 0, lx = (t % 50) / 50f))
+            pump.step(now, send)
+        }
+
+        // Check every 1000 ms sliding window <= 200 packets
+        for (i in sentTimes.indices) {
+            val start = sentTimes[i]
+            var countInWindow = 0
+            for (j in i until sentTimes.size) {
+                if (sentTimes[j] - start < 1000L) countInWindow++ else break
+            }
+            assertTrue(
+                countInWindow <= ReportPumpLogic.UDP_HARD_CAP_PPS,
+                "Window starting at $start ms exceeded cap: $countInWindow",
+            )
+        }
+    }
 }

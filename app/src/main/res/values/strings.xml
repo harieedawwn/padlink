@@ -44,13 +44,22 @@
     <string name="ble_off_message">Bluetooth đang tắt. Bật Bluetooth để PC tìm thấy tay cầm này.</string>
     <string name="ble_turn_on">Bật Bluetooth</string>
     <string name="ble_no_advertiser">Điện thoại này không phát được tay cầm Bluetooth. Dùng Wi-Fi hoặc cáp USB.</string>
-    <string name="ble_pair_hint">Trên Windows: Cài đặt › Bluetooth › Thêm thiết bị › Bluetooth › chọn điện thoại này và xác nhận ở cả hai bên. Nếu từng ghép đôi trước đây, hãy xoá ở cả hai bên trước.</string>
+    <string name="ble_pair_hint">1. Xoá mục điện thoại cũ trên Windows và mục PC cũ trên điện thoại.\n2. Rời khỏi màn hình cài đặt Bluetooth của điện thoại.\n3. Giữ nguyên bảng này mở.\n4. Windows › Thêm thiết bị › Bluetooth › chọn PadLink.</string>
+    <string name="ble_pair_step_1">1. Xoá mục điện thoại cũ trên Windows và mục PC cũ trên điện thoại.</string>
+    <string name="ble_pair_step_2">2. Rời khỏi màn hình cài đặt Bluetooth của điện thoại.</string>
+    <string name="ble_pair_step_3">3. Giữ nguyên bảng này mở.</string>
+    <string name="ble_pair_step_4_prefix">4. Windows › Thêm thiết bị › Bluetooth › chọn </string>
+    <string name="ble_pair_step_4_name">PadLink</string>
+    <string name="ble_repair_timeout_hint">Kết nối không được mã hoá sau 15 giây nên đã ngắt. Hãy làm lại đủ 4 bước ở trên và chọn đúng PadLink.</string>
+    <string name="ble_bonded_pc_hint">Có vẻ Windows đã ghép đôi với điện thoại thay vì tay cầm PadLink. Hãy xoá ở cả hai bên rồi ghép lại theo 4 bước trên.</string>
     <string name="ble_coex_warning">Bluetooth đang chập chờn. Tắt Wi-Fi trên điện thoại hoặc chuyển sang mạng 5 GHz.</string>
     <string name="ble_device_fallback">PC</string>
 
     <string name="play_panel_title">Bảng điều khiển</string>
     <string name="play_panel_switch_layout">Đổi bố cục</string>
     <string name="play_panel_orientation">Hướng màn hình</string>
+    <string name="play_metrics_udp">Độ trễ: %1$d ms · p95: %2$d ms · %3$d gói/s · Mất: %4$s</string>
+    <string name="play_metrics_pps">Tốc độ gửi: %1$d gói/s</string>
     <string name="orientation_auto">Tự xoay</string>
     <string name="orientation_landscape">Khoá ngang</string>
     <string name="orientation_portrait">Khoá dọc</string>
@@ -195,6 +204,9 @@
     <string name="settings_keep_connected_sub">Tắt nếu muốn tự ngắt khi chuyển sang ứng dụng khác</string>
     <string name="settings_touch_test">Thử cảm ứng đa điểm</string>
     <string name="settings_touch_test_sub">Xem số ngón và nút đang bấm ngay trên máy</string>
+    <string name="settings_copy_log">Sao chép nhật ký kết nối</string>
+    <string name="settings_copy_log_sub">Sao chép 200 sự kiện kết nối gần nhất để kiểm tra lỗi</string>
+    <string name="settings_log_copied">Đã sao chép nhật ký kết nối</string>
     <string name="settings_about_title">Giới thiệu</string>
     <string name="settings_version_format">Phiên bản %1$s</string>
     <string name="settings_credits_text">Tham khảo và sử dụng thư viện mã nguồn mở: ESP32-BLE-CompositeHID (MIT), Zephyr Pad (MIT), ViGEmBus 1.22.0 (Nefarius), vigem-client (MIT).</string>

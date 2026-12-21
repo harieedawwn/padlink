@@ -45,6 +45,8 @@ fun ConnectSheet(
     status: LinkStatus,
     bleFailureKind: BleFailureKind,
     coexWarning: Boolean,
+    bleRepairHint: Boolean,
+    bleBondedPcHint: Boolean,
     discoveredPcs: List<DiscoveredPc>,
     jitterMs: Int?,
     noBeaconFallback: Boolean,
@@ -121,6 +123,8 @@ fun ConnectSheet(
                     bleFailureKind = bleFailureKind,
                     permDenied = permDenied,
                     coexWarning = coexWarning,
+                    repairHint = bleRepairHint,
+                    bondedPcHint = bleBondedPcHint,
                     onRequestPerms = {
                         val perms = BlePermissions.required()
                         if (perms.isNotEmpty()) permLauncher.launch(perms)

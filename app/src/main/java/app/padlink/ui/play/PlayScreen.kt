@@ -35,10 +35,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.padlink.R
 import app.padlink.core.Layout
+import app.padlink.core.LinkMetrics
 import app.padlink.core.LinkStatus
 import app.padlink.data.AppSettings
 import app.padlink.data.OrientationMode
 import app.padlink.haptics.PadHaptics
+import app.padlink.link.LinkMode
 import app.padlink.link.PadStateSink
 import app.padlink.ui.theme.PadColors
 import app.padlink.ui.theme.PadSpacing
@@ -52,6 +54,9 @@ fun PlayScreen(
     catalog: ThemeCatalogSpec,
     status: LinkStatus,
     jitterMs: Int?,
+    linkMode: LinkMode = LinkMode.NONE,
+    metrics: LinkMetrics = LinkMetrics(),
+    readPps: () -> Int = { metrics.packetsPerSec },
     coexWarning: Boolean,
     onDismissCoexWarning: () -> Unit,
     stateSink: PadStateSink,
@@ -185,6 +190,9 @@ fun PlayScreen(
             PlayPanelOverlay(
                 status = status,
                 jitterMs = jitterMs,
+                linkMode = linkMode,
+                metrics = metrics,
+                readPps = readPps,
                 layouts = allLayouts,
                 activeLayoutId = layout.id,
                 orientation = settings.orientation,

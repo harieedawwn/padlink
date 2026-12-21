@@ -24,6 +24,8 @@ sealed class UdpPacket {
         val echoTimeMs: Int,
         val strong: Int,
         val weak: Int,
+        val lossPermille: Int = 0,
+        val maxGapMs: Int = 0,
     ) : UdpPacket()
 
     data class Bye(val session: Int) : UdpPacket()
@@ -48,6 +50,7 @@ object UdpPacketCodec {
     const val STATE_SIZE = 28
     const val WELCOME_SIZE = 10
     const val FEEDBACK_SIZE = 14
+    const val FEEDBACK_EXT_SIZE = 18
     const val BYE_SIZE = 8
     const val MAX_NAME_BYTES = 32
 
@@ -104,7 +107,26 @@ object UdpPacketCodec {
         return out
     }
 
-    fun encodeFeedback(session: Int, echoTimeMs: Int, strong: Int, weak: Int): ByteArray {
+    fun encodeFeedback(
+        session: Int,
+        echoTimeMs: Int,
+        strong: Int,
+        weak: Int,
+        lossPermille: Int = 0,
+        maxGapMs: Int = 0,
+    ): ByteArray {
+        val out = ByteArray(FEEDBACK_EXT_SIZE)
+        writeHeader(out, 0, TYPE_FEEDBACK)
+        putI32Le(out, 4, session)
+        putI32Le(out, 8, echoTimeMs)
+        out[12] = strong.coerceIn(0, 255).toByte()
+        out[13] = weak.coerceIn(0, 255).toByte()
+        putU16Le(out, 14, lossPermille.coerceIn(0, 65535))
+        putU16Le(out, 16, maxGapMs.coerceIn(0, 65535))
+        return out
+    }
+
+    fun encodeFeedbackV1(session: Int, echoTimeMs: Int, strong: Int, weak: Int): ByteArray {
         val out = ByteArray(FEEDBACK_SIZE)
         writeHeader(out, 0, TYPE_FEEDBACK)
         putI32Le(out, 4, session)
@@ -151,12 +173,16 @@ object UdpPacketCodec {
                 )
             }
             TYPE_FEEDBACK -> {
-                if (length != FEEDBACK_SIZE) return null
+                if (length != FEEDBACK_SIZE && length != FEEDBACK_EXT_SIZE) return null
+                val loss = if (length == FEEDBACK_EXT_SIZE) getU16Le(bytes, 14) else 0
+                val maxGap = if (length == FEEDBACK_EXT_SIZE) getU16Le(bytes, 16) else 0
                 UdpPacket.Feedback(
                     session = getI32Le(bytes, 4),
                     echoTimeMs = getI32Le(bytes, 8),
                     strong = bytes[12].toInt() and 0xFF,
                     weak = bytes[13].toInt() and 0xFF,
+                    lossPermille = loss,
+                    maxGapMs = maxGap,
                 )
             }
             TYPE_BYE -> {

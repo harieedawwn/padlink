@@ -1,10 +1,12 @@
 package app.padlink.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,29 +18,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import app.padlink.R
 import app.padlink.data.AppSettings
 import app.padlink.data.OrientationMode
 import app.padlink.data.TouchHaptics
+import app.padlink.link.LinkController
 import app.padlink.ui.common.BackArrowIcon
 import app.padlink.ui.theme.PadColors
 import app.padlink.ui.theme.PadSpacing
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -49,6 +53,9 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val copiedMessage = stringResource(R.string.settings_log_copied)
     val versionName = remember(context) {
         try {
             @Suppress("DEPRECATION")
@@ -58,11 +65,15 @@ fun SettingsScreen(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = PadColors.Background) {
+    Scaffold(
+        containerColor = PadColors.Background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(PadSpacing.Md),
             verticalArrangement = Arrangement.spacedBy(PadSpacing.Sm),
@@ -94,14 +105,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = PadColors.TextPrimary,
                 )
-                val currentHaptics = settings.effectiveTouchHaptics()
                 ChipGroup(
                     options = listOf(
                         TouchHaptics.OFF to stringResource(R.string.haptics_off),
                         TouchHaptics.LIGHT to stringResource(R.string.haptics_light),
                         TouchHaptics.STRONG to stringResource(R.string.haptics_strong),
                     ),
-                    selected = currentHaptics,
+                    selected = settings.effectiveTouchHaptics(),
                     onSelect = { choice ->
                         onUpdateSettings(
                             settings.copy(
@@ -144,33 +154,22 @@ fun SettingsScreen(
                 onCheckedChange = { onUpdateSettings(settings.copy(keepConnectedInBackground = it)) },
             )
 
-            Surface(
-                shape = RoundedCornerShape(PadSpacing.CardRadius),
-                color = PadColors.Surface,
-                border = BorderStroke(PadSpacing.BorderWidth, PadColors.Border),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = PadSpacing.RowMinHeight)
-                    .clickable(onClick = onOpenTouchTest),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(PadSpacing.Md),
-                    verticalArrangement = Arrangement.spacedBy(PadSpacing.Xxs),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_touch_test),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_touch_test_sub),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PadColors.TextSecondary,
-                    )
-                }
-            }
+            SettingsActionCard(
+                title = stringResource(R.string.settings_touch_test),
+                subtitle = stringResource(R.string.settings_touch_test_sub),
+                onClick = onOpenTouchTest,
+            )
+
+            SettingsActionCard(
+                title = stringResource(R.string.settings_copy_log),
+                subtitle = stringResource(R.string.settings_copy_log_sub),
+                onClick = {
+                    val report = LinkController.formatConnectionLog(context)
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("PadLink connection log", report))
+                    scope.launch { snackbarHostState.showSnackbar(copiedMessage) }
+                },
+            )
 
             SettingsCard {
                 Text(
@@ -196,101 +195,24 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(PadSpacing.CardRadius),
-        color = PadColors.Surface,
-        border = BorderStroke(PadSpacing.BorderWidth, PadColors.Border),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(PadSpacing.Md),
-            verticalArrangement = Arrangement.spacedBy(PadSpacing.Xs),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
+private fun SettingsActionCard(title: String, subtitle: String, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(PadSpacing.CardRadius),
         color = PadColors.Surface,
         border = BorderStroke(PadSpacing.BorderWidth, PadColors.Border),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
+            .heightIn(min = PadSpacing.RowMinHeight)
+            .clickable(onClick = onClick),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = PadSpacing.RowMinHeight)
-                .padding(horizontal = PadSpacing.Md, vertical = PadSpacing.Sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(PadSpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(PadSpacing.Xxs),
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = PadSpacing.Sm),
-                verticalArrangement = Arrangement.spacedBy(PadSpacing.Xxs),
-            ) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, color = PadColors.TextPrimary)
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = PadColors.TextSecondary)
-            }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
-        }
-    }
-}
-
-@Composable
-private fun <T> ChipGroup(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val stack = maxWidth < 340.dp || fontScale >= 1.2f
-        if (stack) {
-            Column(verticalArrangement = Arrangement.spacedBy(PadSpacing.Xxs)) {
-                options.forEach { (value, label) ->
-                    FilterChip(
-                        selected = value == selected,
-                        onClick = { onSelect(value) },
-                        label = { Text(text = label) },
-                        shape = RoundedCornerShape(PadSpacing.PillRadius),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = PadSpacing.TouchTargetMin),
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PadSpacing.Xs),
-            ) {
-                options.forEach { (value, label) ->
-                    FilterChip(
-                        selected = value == selected,
-                        onClick = { onSelect(value) },
-                        label = { Text(text = label) },
-                        shape = RoundedCornerShape(PadSpacing.PillRadius),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = PadSpacing.TouchTargetMin),
-                    )
-                }
-            }
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = PadColors.TextSecondary)
         }
     }
 }

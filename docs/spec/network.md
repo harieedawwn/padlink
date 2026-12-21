@@ -15,7 +15,7 @@ Phone holds a `MulticastLock` while searching and a `WIFI_MODE_FULL_LOW_LATENCY`
 | 02 HELLO | phone→PC | clientId u32 (random, stored), nameLen u8, name |
 | 03 WELCOME | PC→phone | session u32, slot u8 (1..4, 0 if refused), status u8: 0 ok, 1 full, 2 driver missing, 3 driver error |
 | 10 STATE | phone→PC | session u32, seq u32, timeMs u32, buttons u16 (XInput bits), lt u8, rt u8, lx ly rx ry i16 (+y up) = 28 bytes total |
-| 11 FEEDBACK | PC→phone | session u32, echoTimeMs u32, strong u8, weak u8 |
+| 11 FEEDBACK | PC→phone | session u32, echoTimeMs u32, strong u8, weak u8 [, lossPermille u16, maxGapMs u16] (PC sends 18 bytes; readers accept both 14 and 18) |
 | 12 BYE | both | session u32 |
 
 Golden STATE: session 0x11223344, seq 1, time 1000, A + D-pad up, LT full, left stick full right, right stick full down:
@@ -24,12 +24,15 @@ QR text: `padlink://<ip>:47800` (one per usable interface; the receiver prints t
 
 ## Phone behaviour
 - HELLO every 300 ms until WELCOME; after 3 s without FEEDBACK go back to HELLO with the same clientId.
-- STATE through ReportPump. After every change, send the same state again 4 ms and 12 ms later (new seq) so a lost packet costs milliseconds, not a stuck key.
-- RTT = now - echoTimeMs; show the median of the last 20 plus jitter.
-- Set `trafficClass = 0xB8` on the socket. Reuse one buffer and one DatagramPacket.
+- STATE through ReportPump: buttons, D-pad, and triggers crossing 0 bypass the 8 ms gap and repeat at +4 ms and +12 ms (new seq). Stick and trigger-slide movement have no repeats and are capped at 125 pkt/s (8 ms gap). Total hard cap: 200 pkt/s.
+- Decide Wi-Fi lock by checking whether the PC IPv4 address lies inside a Wi-Fi interface subnet (`allNetworks` + `LinkProperties`), not `activeNetwork`. On API < 34 also hold `WIFI_MODE_FULL_HIGH_PERF` alongside `WIFI_MODE_FULL_LOW_LATENCY`.
+- RTT = now - echoTimeMs (ignoring `echoTimeMs == 0`); show median and p95 RTT, pkt/s, and PC-reported loss in the Play panel.
+- Default `trafficClass = 0xB8`. One-shot per-session probe: if RTT p95 stays > 40 ms for 5 s, switch to `0` for 5 s and keep the better value. Reuse one buffer and one DatagramPacket.
 
 ## PC behaviour
-- Validate magic, version and exact length; ignore everything else. Accept only private, link-local or CGNAT source addresses.
-- Drop STATE whose seq isn't newer (wrapping compare). Apply immediately on the receive thread; no polling loop.
+- Two threads: a `TIME_CRITICAL` receive thread (64 KB socket receive buffer) that only receives, applies and replies; and a housekeeping thread for interface discovery, beacons (1 s), driver retry (3 s), and screen drawing. Stop beacons on any subnet that has an active phone.
+- After a blocking receive, drain queued datagrams and coalesce contiguous STATE per session, preserving any button press that appeared only in a skipped packet (apply that press first, then the newest state).
+- Validate magic, version and exact length (accepting both 14-byte and 18-byte FEEDBACK); ignore everything else. Accept only private, link-local or CGNAT source addresses (plus loopback for tests).
+- Drop STATE whose seq isn't newer (wrapping compare).
 - 500 ms without STATE → neutral state. 10 s → unplug the pad but keep the slot for that clientId.
-- FEEDBACK at once when rumble changes, and every 200 ms.
+- Emit 18-byte FEEDBACK (with `lossPermille`, `maxGapMs`) within the same loop turn as STATE at least 5 times/s (every 200 ms), and immediately when rumble changes. Periodic/rumble `tick()` packets use `echoTimeMs = 0` so PC hold time never inflates RTT.

@@ -27,6 +27,7 @@ data class AppSettings(
     val keepConnectedInBackground: Boolean = true,
     val clientId: Int = 0,
     val lastHost: String = "",
+    val savedBtAdapterName: String = "",
 ) {
     fun effectiveTouchHaptics(): TouchHaptics =
         if (!hapticsEnabled) TouchHaptics.OFF else touchHaptics

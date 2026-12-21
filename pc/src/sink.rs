@@ -27,6 +27,8 @@ pub trait PadSink {
 #[derive(Default)]
 pub struct LogSink {
     pub states: HashMap<u8, GamepadState>,
+    #[cfg(test)]
+    pub history: HashMap<u8, Vec<GamepadState>>,
     pub plugged: HashMap<u8, bool>,
     pub rumble_values: HashMap<u8, (u8, u8)>,
     pub driver: Option<DriverStatus>,
@@ -38,6 +40,8 @@ impl LogSink {
     pub fn new(verbose: bool) -> Self {
         Self {
             states: HashMap::new(),
+            #[cfg(test)]
+            history: HashMap::new(),
             plugged: HashMap::new(),
             rumble_values: HashMap::new(),
             driver: Some(DriverStatus::Ready),
@@ -74,6 +78,8 @@ impl PadSink for LogSink {
 
     fn update(&mut self, slot: u8, state: &GamepadState) -> Result<(), SinkError> {
         let prev = self.states.insert(slot, *state);
+        #[cfg(test)]
+        self.history.entry(slot).or_default().push(*state);
         if self.verbose && prev.as_ref() != Some(state) {
             eprintln!(
                 "[LogSink] slot {slot} btn=0x{:04X} lt={} rt={} L=({},{}) R=({},{})",
@@ -105,6 +111,11 @@ pub mod vigem {
     use std::sync::Arc;
     use std::thread;
     use vigem_client::{Client, Error as VigemError, TargetId, XButtons, XGamepad, Xbox360Wired};
+
+    /// Probes driver availability on the housekeeping thread without transferring Client across threads.
+    pub fn probe_driver_available() -> bool {
+        Client::connect().is_ok()
+    }
 
     struct SlotTarget {
         target: Xbox360Wired<Arc<Client>>,

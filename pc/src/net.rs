@@ -6,11 +6,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const PC_PORT: u16 = 47800;
 pub const PHONE_PORT: u16 = 47801;
+const RECV_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NetInterface {
     pub name: String,
     pub ip: Ipv4Addr,
+    pub netmask: Ipv4Addr,
     pub broadcast: Ipv4Addr,
     pub is_virtual: bool,
 }
@@ -52,6 +54,14 @@ pub fn is_virtual_adapter(name: &str) -> bool {
     PATTERNS.iter().any(|p| lower.contains(p))
 }
 
+pub fn is_same_subnet(ip: Ipv4Addr, iface: &NetInterface) -> bool {
+    let mask = u32::from(iface.netmask);
+    if mask == 0 {
+        return false;
+    }
+    (u32::from(ip) & mask) == (u32::from(iface.ip) & mask)
+}
+
 pub fn discover_interfaces() -> Vec<NetInterface> {
     let Ok(addrs) = if_addrs::get_if_addrs() else {
         return Vec::new();
@@ -64,15 +74,23 @@ pub fn discover_interfaces() -> Vec<NetInterface> {
         if v4.ip.is_loopback() || v4.ip.is_unspecified() {
             continue;
         }
-        let bcast = v4.broadcast.unwrap_or_else(|| {
-            let ip_u32 = u32::from(v4.ip);
-            let mask_u32 = u32::from(v4.netmask);
-            Ipv4Addr::from(ip_u32 | !mask_u32)
-        });
+        let ip_u32 = u32::from(v4.ip);
+        let mask_u32 = u32::from(v4.netmask);
+        let computed = if mask_u32 != 0 && mask_u32 != u32::MAX {
+            Some(Ipv4Addr::from(ip_u32 | !mask_u32))
+        } else {
+            None
+        };
+        let bcast = v4
+            .broadcast
+            .filter(|b| !b.is_unspecified() && *b != Ipv4Addr::BROADCAST)
+            .or(computed)
+            .unwrap_or(Ipv4Addr::BROADCAST);
         out.push(NetInterface {
             is_virtual: is_virtual_adapter(&iface.name),
             name: iface.name,
             ip: v4.ip,
+            netmask: v4.netmask,
             broadcast: bcast,
         });
     }
@@ -91,6 +109,7 @@ pub fn pick_best_ip(ifaces: &[NetInterface]) -> Ipv4Addr {
 pub fn bind_udp(port: u16) -> io::Result<UdpSocket> {
     let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     sock.set_broadcast(true)?;
+    let _ = sock.set_recv_buffer_size(RECV_BUFFER_BYTES);
     sock.set_read_timeout(Some(Duration::from_millis(20)))?;
     // Do not set SO_REUSEADDR so a second instance fails with AddrInUse on Windows.
     let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
@@ -111,8 +130,16 @@ pub fn is_conn_reset(err: &io::Error) -> bool {
     }
 }
 
-pub fn send_beacons(sock: &UdpSocket, ifaces: &[NetInterface], beacon_bytes: &[u8]) {
+pub fn send_beacons_filtered(
+    sock: &UdpSocket,
+    ifaces: &[NetInterface],
+    beacon_bytes: &[u8],
+    active_ips: &[Ipv4Addr],
+) {
     for iface in ifaces {
+        if active_ips.iter().any(|ip| is_same_subnet(*ip, iface)) {
+            continue;
+        }
         let dest = SocketAddr::from((iface.broadcast, PHONE_PORT));
         let _ = sock.send_to(beacon_bytes, dest);
     }
@@ -164,16 +191,38 @@ mod tests {
             NetInterface {
                 name: "vEthernet (WSL)".into(),
                 ip: Ipv4Addr::new(172, 24, 16, 1),
+                netmask: Ipv4Addr::new(255, 255, 240, 0),
                 broadcast: Ipv4Addr::new(172, 24, 31, 255),
                 is_virtual: true,
             },
             NetInterface {
                 name: "Wi-Fi".into(),
                 ip: Ipv4Addr::new(192, 168, 1, 20),
+                netmask: Ipv4Addr::new(255, 255, 255, 0),
                 broadcast: Ipv4Addr::new(192, 168, 1, 255),
                 is_virtual: false,
             },
         ];
         assert_eq!(pick_best_ip(&ifaces), Ipv4Addr::new(192, 168, 1, 20));
+    }
+
+    #[test]
+    fn subnet_check_skips_active_interface_only() {
+        let wifi = NetInterface {
+            name: "Wi-Fi".into(),
+            ip: Ipv4Addr::new(192, 168, 1, 20),
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            broadcast: Ipv4Addr::new(192, 168, 1, 255),
+            is_virtual: false,
+        };
+        let usb = NetInterface {
+            name: "USB RNDIS".into(),
+            ip: Ipv4Addr::new(192, 168, 42, 10),
+            netmask: Ipv4Addr::new(255, 255, 255, 0),
+            broadcast: Ipv4Addr::new(192, 168, 42, 255),
+            is_virtual: false,
+        };
+        assert!(is_same_subnet(Ipv4Addr::new(192, 168, 1, 55), &wifi));
+        assert!(!is_same_subnet(Ipv4Addr::new(192, 168, 1, 55), &usb));
     }
 }
