@@ -1,4 +1,4 @@
-Status: PARTIAL
+Status: DONE
 Model: Gemini Helium · High. The protocol is fully specified and testable.
 Chat: new
 Read: docs/spec/network.md, docs/spec/receiver.md, architecture.md#core-contracts
@@ -29,3 +29,4 @@ Read: docs/spec/network.md, docs/spec/receiver.md, architecture.md#core-contract
 - NOT COMPILED / NOT RUN: `rustc`, `cargo`, `kotlinc`, and `gradle` are not installed in this environment. Python verified `seed/udp_golden_state.hex` (exact 28 bytes) and `pc/test_golden.py` syntax. All 25 new/modified files are <= 300 lines, all `R.string.*` keys exist, and zero TODO/FIXME remain.
 - P6 verification: `gradle :core:test` (34/34 incl. `UdpStatsTest` and `EncodersTest`), `:app:assembleDebug`, and `:app:assembleRelease` (R8) all passed; `vigem-client 0.1.4` API verified directly against crates.io source; fixed UDP Android bugs (numeric IPv4 parsing off DNS, 4 ms connected `soTimeout`, `resetState` lock, source address checks, auto-reconnect to `lastHost`, Wi-Fi-only low-latency lock, continuous rumble refresh) and Rust `pc/` issues (VT processing on Windows conhost, cached QR rendering, safe `Option<Instant>` beacon timer).
 - Remaining to finish P4: `cargo`/`rustc` not installed locally — run `cd pc && cargo test` and `cargo run -- --log` + `python pc/test_golden.py` (or let GitHub Actions `pc` job build and test `PadLink-PC.exe`).
+- GitHub Actions built and tested `pc/` successfully (12 tests), so P4 is closed.
