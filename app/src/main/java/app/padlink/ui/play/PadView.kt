@@ -6,18 +6,15 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import app.padlink.core.KeyBindings
-import app.padlink.core.Layout
-import app.padlink.core.PadState
-import app.padlink.core.PlayArea
-import app.padlink.core.TouchEngine
-import app.padlink.core.TouchPhase
+import app.padlink.core.*
 import app.padlink.haptics.PadHaptics
+import app.padlink.link.LatencyTestRecorder
 import app.padlink.link.PadStateSink
 import app.padlink.ui.common.PadRenderer
 import app.padlink.ui.common.isReduceMotionEnabled
@@ -43,19 +40,28 @@ class PadView(context: Context) : View(context) {
     private var catalog: ThemeCatalogSpec = ThemeCatalogSpec()
     private var defaultAccentId: String = "amber"
     private var defaultStyle: String = "tinted"
-
     private var cutoutLeft = 0
     private var cutoutRight = 0
     private var cutoutTop = 0
     private var cutoutBottom = 0
-
     private var chromePointerId = -1
     private var animScheduled = false
     private var lastAnimMs = 0L
+    private var lastFingerDownEventTimeMs = 0L
 
     var stateSink: PadStateSink? = null
     var haptics: PadHaptics? = null
     var onOpenPanel: (() -> Unit)? = null
+    var showChrome: Boolean = true
+        set(value) { field = value; renderer.showChrome = value }
+    var unbufferedTouchEnabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value && isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
+            }
+        }
 
     private val animRunnable = Runnable {
         animScheduled = false
@@ -92,10 +98,8 @@ class PadView(context: Context) : View(context) {
         if (this.layout == layout && this.catalog == catalog &&
             this.defaultAccentId == defaultAccentId && this.defaultStyle == defaultStyle
         ) return
-        this.layout = layout
-        this.catalog = catalog
-        this.defaultAccentId = defaultAccentId
-        this.defaultStyle = defaultStyle
+        this.layout = layout; this.catalog = catalog
+        this.defaultAccentId = defaultAccentId; this.defaultStyle = defaultStyle
         keyBindings.setBindings(layout.volUp, layout.volDown)
         rebuildGeometry(neutralize = true)
     }
@@ -110,24 +114,19 @@ class PadView(context: Context) : View(context) {
             KeyEvent.ACTION_UP -> keyBindings.onKeyUp(isVolUp, now)
             else -> false
         }
-        if (consumed) {
-            pushStateToSink()
-            scheduleNextKeyDeadline(now)
-        }
+        if (consumed) { pushStateToSink(); scheduleNextKeyDeadline(now) }
         return consumed
     }
 
     fun cancelAllAndNeutralize() {
         removeCallbacks(keyDeadlineRunnable)
-        chromePointerId = -1
+        chromePointerId = -1; lastFingerDownEventTimeMs = 0L
         if (renderer.chromePressAnim != 0f) {
             renderer.chromePressAnim = 0f
             renderer.getChromeDirtyBounds(scratchRect)
             invalidateDirtyRect(scratchRect)
         }
-        touchEngine.cancelAll()
-        keyBindings.reset()
-        combinedState.reset()
+        touchEngine.cancelAll(); keyBindings.reset(); combinedState.reset()
         stateSink?.submitNeutral()
         syncVisuals(dtMs = PadStrokeTokens.PRESS_OUT_MS, detectHaptic = false)
     }
@@ -140,98 +139,91 @@ class PadView(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        // Release all controls on call interruption, notification shade, or system overlay.
-        if (hasWindowFocus) reduceMotion = context.isReduceMotionEnabled()
-        else cancelAllAndNeutralize()
+        if (hasWindowFocus) reduceMotion = context.isReduceMotionEnabled() else cancelAllAndNeutralize()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (unbufferedTouchEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
+        }
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(animRunnable)
-        removeCallbacks(keyDeadlineRunnable)
-        animScheduled = false
-        cancelAllAndNeutralize()
+        removeCallbacks(animRunnable); removeCallbacks(keyDeadlineRunnable)
+        animScheduled = false; cancelAllAndNeutralize()
         super.onDetachedFromWindow()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(event)
+        if (unbufferedTouchEnabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.R && action == MotionEvent.ACTION_DOWN) {
+            requestUnbufferedDispatch(event)
+        }
         val now = SystemClock.uptimeMillis()
+        val evTime = event.eventTime
+        if (lastFingerDownEventTimeMs > 0L && action != MotionEvent.ACTION_DOWN) {
+            LatencyTestRecorder.recordTouchPause((evTime - lastFingerDownEventTimeMs).coerceAtLeast(0L))
+        }
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val idx = event.actionIndex
-                val pid = event.getPointerId(idx)
-                val x = event.getX(idx)
-                val y = event.getY(idx)
-                if (chromePointerId == -1 && renderer.hitTestChrome(x, y)) {
-                    chromePointerId = pid
-                    renderer.chromePressAnim = 1f
-                    haptics?.onControlPress()
-                    renderer.getChromeDirtyBounds(scratchRect)
-                    invalidateDirtyRect(scratchRect)
+                val idx = event.actionIndex; val pid = event.getPointerId(idx)
+                val x = event.getX(idx); val y = event.getY(idx)
+                if (showChrome && chromePointerId == -1 && renderer.hitTestChrome(x, y)) {
+                    chromePointerId = pid; renderer.chromePressAnim = 1f; haptics?.onControlPress()
+                    renderer.getChromeDirtyBounds(scratchRect); invalidateDirtyRect(scratchRect)
                     return true
                 }
                 touchEngine.onEvent(pid, TouchPhase.DOWN, x, y, now)
             }
             MotionEvent.ACTION_MOVE -> {
-                var i = 0
-                val n = event.pointerCount
+                var i = 0; val n = event.pointerCount
                 while (i < n) {
-                    val pid = event.getPointerId(i)
-                    val x = event.getX(i)
-                    val y = event.getY(i)
+                    val pid = event.getPointerId(i); val x = event.getX(i); val y = event.getY(i)
                     if (pid == chromePointerId) {
                         val next = if (renderer.hitTestChrome(x, y)) 1f else 0f
                         if (next != renderer.chromePressAnim) {
                             renderer.chromePressAnim = next
-                            renderer.getChromeDirtyBounds(scratchRect)
-                            invalidateDirtyRect(scratchRect)
+                            renderer.getChromeDirtyBounds(scratchRect); invalidateDirtyRect(scratchRect)
                         }
-                    } else {
-                        touchEngine.onEvent(pid, TouchPhase.MOVE, x, y, now)
-                    }
+                    } else touchEngine.onEvent(pid, TouchPhase.MOVE, x, y, now)
                     i++
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val idx = event.actionIndex
-                val pid = event.getPointerId(idx)
+                val idx = event.actionIndex; val pid = event.getPointerId(idx)
                 if (pid == chromePointerId) {
                     val inside = renderer.hitTestChrome(event.getX(idx), event.getY(idx))
-                    chromePointerId = -1
-                    renderer.chromePressAnim = 0f
-                    renderer.getChromeDirtyBounds(scratchRect)
-                    invalidateDirtyRect(scratchRect)
-                    if (inside) {
-                        cancelAllAndNeutralize()
-                        onOpenPanel?.invoke()
-                    }
+                    chromePointerId = -1; renderer.chromePressAnim = 0f
+                    renderer.getChromeDirtyBounds(scratchRect); invalidateDirtyRect(scratchRect)
+                    if (inside) { cancelAllAndNeutralize(); onOpenPanel?.invoke() }
                     return true
                 }
                 touchEngine.onEvent(pid, TouchPhase.UP, event.getX(idx), event.getY(idx), now)
             }
-            MotionEvent.ACTION_CANCEL -> {
-                cancelAllAndNeutralize()
-                return true
-            }
+            MotionEvent.ACTION_CANCEL -> { cancelAllAndNeutralize(); return true }
             else -> return false
         }
 
-        pushStateToSink()
+        val fingerDownAfter = when (action) {
+            MotionEvent.ACTION_UP -> false
+            MotionEvent.ACTION_POINTER_UP -> event.pointerCount > 1
+            else -> true
+        }
+        lastFingerDownEventTimeMs = if (fingerDownAfter) evTime else 0L
+        pushStateToSink(fingerDown = fingerDownAfter, touchEventUptimeMs = evTime)
         syncVisuals(dtMs = 0f, detectHaptic = true)
         return true
     }
 
-    override fun onDraw(canvas: Canvas) {
-        renderer.draw(canvas)
-    }
+    override fun onDraw(canvas: Canvas) { renderer.draw(canvas) }
 
-    private fun pushStateToSink() {
+    private fun pushStateToSink(fingerDown: Boolean = false, touchEventUptimeMs: Long = 0L) {
         combinedState.copyFrom(touchEngine.state)
         keyBindings.applyTo(combinedState)
-        stateSink?.submit(combinedState)
+        stateSink?.submit(combinedState, fingerDown = fingerDown, touchEventUptimeMs = touchEventUptimeMs)
     }
 
     private fun syncVisuals(dtMs: Float, detectHaptic: Boolean) {
@@ -239,9 +231,7 @@ class PadView(context: Context) : View(context) {
         if (visualTracker.shouldTriggerHaptic) haptics?.onControlPress()
         if (visualTracker.anyDirty) invalidateDirtyRect(visualTracker.dirtyRect)
         if (visualTracker.needNextFrame && !animScheduled) {
-            animScheduled = true
-            lastAnimMs = SystemClock.uptimeMillis()
-            postOnAnimation(animRunnable)
+            animScheduled = true; lastAnimMs = SystemClock.uptimeMillis(); postOnAnimation(animRunnable)
         }
     }
 
@@ -249,18 +239,15 @@ class PadView(context: Context) : View(context) {
         val current = layout ?: return
         if (width <= 0 || height <= 0) return
         val isLandscape = width >= height
-        val left = cutoutLeft.toFloat()
-        val right = cutoutRight.toFloat()
+        val left = cutoutLeft.toFloat(); val right = cutoutRight.toFloat()
         val top = if (isLandscape) 0f else cutoutTop.toFloat()
         val bottom = if (isLandscape) 0f else cutoutBottom.toFloat()
         val area = PlayArea(left, top, (width - left - right).coerceAtLeast(1f), (height - top - bottom).coerceAtLeast(1f))
         val controls = if (isLandscape) current.landscape else current.portrait
         renderer.configure(current, controls, area, isLandscape, catalog, defaultAccentId, defaultStyle)
-        touchEngine.setControls(controls, area, floating = current.floatingSticks)
+        touchEngine.setControls(controls, area, floating = current.floatingSticks, stickCompL = current.stickCompL, stickCompR = current.stickCompR)
         visualTracker.resetForControls(controls, touchEngine, renderer.controlCount)
-        if (neutralize) {
-            chromePointerId = -1; keyBindings.reset(); combinedState.reset(); stateSink?.submitNeutral()
-        }
+        if (neutralize) { chromePointerId = -1; keyBindings.reset(); combinedState.reset(); stateSink?.submitNeutral() }
         invalidate()
     }
 
@@ -282,7 +269,5 @@ class PadView(context: Context) : View(context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun invalidateDirtyRect(rect: Rect) {
-        if (!rect.isEmpty) invalidate(rect)
-    }
+    private fun invalidateDirtyRect(rect: Rect) { if (!rect.isEmpty) invalidate(rect) }
 }

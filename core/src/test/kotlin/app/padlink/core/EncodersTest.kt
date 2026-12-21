@@ -113,5 +113,41 @@ class EncodersTest {
         assertEquals(UdpPacket.Bye(7), bye)
 
         assertNull(UdpPacketCodec.decode(byteArrayOf(0x00, 0x00, 0x01, 0x12, 0, 0, 0, 0)))
+        // Older/unknown packet types are safely ignored
+        assertNull(UdpPacketCodec.decode(byteArrayOf(0x50, 0x4C, 0x01, 0x7F, 1, 2, 3, 4)))
+    }
+
+    @Test
+    fun udpStatsGoldenVectorAndWrongLengths() {
+        val sharedHex = checkNotNull(
+            EncodersTest::class.java.getResource("/udp_golden_stats.hex"),
+        ).readText()
+        val golden = hex(sharedHex)
+        assertEquals(UdpPacketCodec.STATS_SIZE, golden.size)
+
+        val encoded = UdpPacketCodec.encodeStats(
+            session = 0x11223344,
+            gapsOver30Ms = 12,
+            pcScans = 3,
+            gapsInScan = 2,
+            flags = 0x0007,
+        )
+        assertContentEquals(golden, encoded)
+
+        val decoded = UdpPacketCodec.decode(golden)
+        assertEquals(
+            UdpPacket.Stats(
+                session = 0x11223344,
+                gapsOver30Ms = 12,
+                pcScans = 3,
+                gapsInScan = 2,
+                flags = 0x0007,
+            ),
+            decoded,
+        )
+
+        // Wrong lengths rejected
+        assertNull(UdpPacketCodec.decode(golden.copyOf(15)))
+        assertNull(UdpPacketCodec.decode(golden + byteArrayOf(0)))
     }
 }

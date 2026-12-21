@@ -59,9 +59,11 @@ fun HomeScreen(
     catalog: ThemeCatalogSpec,
     linkStatus: LinkStatus,
     coexWarning: Boolean,
+    wifi24Warning: Boolean = false,
     recoveredNotice: Boolean,
     snackbarHostState: SnackbarHostState,
     onDismissCoexWarning: () -> Unit,
+    onDismissWifi24Warning: () -> Unit = {},
     onDismissNotice: () -> Unit,
     onOpenConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -134,6 +136,15 @@ fun HomeScreen(
                     NoticeBanner(
                         message = stringResource(R.string.ble_coex_warning),
                         onDismiss = onDismissCoexWarning,
+                    )
+                }
+            }
+
+            if (wifi24Warning) {
+                item(span = { GridItemSpan(columns) }) {
+                    NoticeBanner(
+                        message = stringResource(R.string.wifi_24ghz_warning),
+                        onDismiss = onDismissWifi24Warning,
                     )
                 }
             }

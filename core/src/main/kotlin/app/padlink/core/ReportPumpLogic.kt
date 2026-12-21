@@ -24,8 +24,12 @@ class ReportPumpLogic(
         const val UDP_MIN_GAP_MS = 8L
         const val UDP_ANALOG_GAP_MS = 8L
         const val ACTIVE_REPEAT_MS = 16L
+        const val BLE_ACTIVE_REPEAT_MS = 100L
+        const val BLE_LEGACY_ACTIVE_REPEAT_MS = 16L
         const val IDLE_REPEAT_MS = 500L
         const val UDP_ACTIVE_REPEAT_MS = 150L
+        const val UDP_FAST_KEEPALIVE_MS = 20L
+        const val UDP_TOUCH_HOT_WINDOW_MS = 3_000L
         const val UDP_IDLE_REPEAT_MS = 250L
         const val UDP_RETRANSMIT_1_MS = 4L
         const val UDP_RETRANSMIT_2_MS = 12L
@@ -36,6 +40,7 @@ class ReportPumpLogic(
     var isPlayScreen: Boolean = true
     var bypassGapOnDiscrete: Boolean = false
     var discreteRetransmitsEnabled: Boolean = false
+    var fastKeepAliveEnabled: Boolean = false
     var maxPacketsPerSec: Int = 0
 
     private val latest = PadState()
@@ -48,28 +53,42 @@ class ReportPumpLogic(
     private var pressedSinceLastSend = 0
     private var retransmit1DueMs = 0L
     private var retransmit2DueMs = 0L
+    private var fingerDown = false
+    private var hasTouchActivity = false
+    private var lastTouchMs = 0L
 
     private val rateTimes = LongArray(RATE_RING_CAP)
     private var rateHead = 0
     private var rateCount = 0
 
-    fun configureForBle() {
+    fun configureForBle(fastDispatch: Boolean = true) {
         minGapMs = BLE_MIN_GAP_MS
-        activeRepeatMs = ACTIVE_REPEAT_MS
+        activeRepeatMs = if (fastDispatch) BLE_ACTIVE_REPEAT_MS else BLE_LEGACY_ACTIVE_REPEAT_MS
         idleRepeatMs = IDLE_REPEAT_MS
-        bypassGapOnDiscrete = false
+        bypassGapOnDiscrete = fastDispatch
         discreteRetransmitsEnabled = false
+        fastKeepAliveEnabled = false
         maxPacketsPerSec = 0
     }
 
-    fun configureForUdp() {
+    fun configureForUdp(fastKeepAlive: Boolean = true) {
         minGapMs = UDP_ANALOG_GAP_MS
         activeRepeatMs = UDP_ACTIVE_REPEAT_MS
         idleRepeatMs = UDP_IDLE_REPEAT_MS
         bypassGapOnDiscrete = true
         discreteRetransmitsEnabled = true
+        fastKeepAliveEnabled = fastKeepAlive
         maxPacketsPerSec = UDP_HARD_CAP_PPS
     }
+
+    fun onTouchActivity(isDown: Boolean, nowMs: Long = clockMs()) {
+        fingerDown = isDown
+        hasTouchActivity = true
+        lastTouchMs = nowMs
+    }
+
+    fun isTouchHot(nowMs: Long = clockMs()): Boolean =
+        fingerDown || (hasTouchActivity && (nowMs - lastTouchMs) in 0L until UDP_TOUCH_HOT_WINDOW_MS)
 
     fun submit(state: PadState) {
         latest.copyFrom(state)
@@ -87,6 +106,9 @@ class ReportPumpLogic(
         pressedSinceLastSend = 0
         retransmit1DueMs = 0L
         retransmit2DueMs = 0L
+        fingerDown = false
+        hasTouchActivity = false
+        lastTouchMs = 0L
         rateHead = 0
         rateCount = 0
     }
@@ -126,7 +148,11 @@ class ReportPumpLogic(
         val baseWait = if (hasPendingChange()) {
             max(0L, minGapMs - elapsed)
         } else {
-            val repeat = if (isPlayScreen) activeRepeatMs else idleRepeatMs
+            val repeat = if (isPlayScreen) {
+                if (fastKeepAliveEnabled && isTouchHot(nowMs)) UDP_FAST_KEEPALIVE_MS else activeRepeatMs
+            } else {
+                idleRepeatMs
+            }
             max(0L, repeat - elapsed)
         }
         var retxWait = Long.MAX_VALUE

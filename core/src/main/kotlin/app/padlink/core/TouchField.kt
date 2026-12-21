@@ -22,10 +22,13 @@ internal class TouchField {
     val hasRtAction = BooleanArray(MAX_CONTROLS)
     val deadZones = FloatArray(MAX_CONTROLS)
     val curves = FloatArray(MAX_CONTROLS)
+    val stickComps = FloatArray(MAX_CONTROLS)
 
-    fun load(list: List<Control>, playArea: PlayArea) {
+    fun load(list: List<Control>, playArea: PlayArea, stickCompL: Float = 0f, stickCompR: Float = 0f) {
         area = playArea
         count = list.size.coerceAtMost(MAX_CONTROLS)
+        val compL = stickCompL.coerceIn(0f, Layout.MAX_STICK_COMP)
+        val compR = stickCompR.coerceIn(0f, Layout.MAX_STICK_COMP)
         for (i in 0 until count) {
             val c = list[i]
             controls[i] = c
@@ -33,6 +36,7 @@ internal class TouchField {
             modes[i] = c.effectiveMode()
             deadZones[i] = c.effectiveDeadZone()
             curves[i] = c.effectiveCurve()
+            stickComps[i] = if (c.side == StickSide.R) compR else compL
             var mask = 0
             var lt = false
             var rt = false

@@ -30,6 +30,7 @@ internal class BleGattCallbackAdapter(
     private val onBatteryCccdWrite: (Boolean) -> Unit,
     private val onRumbleDecoded: (strong: Float, weak: Float, durationMs: Int) -> Unit,
     private val onNotificationComplete: (BluetoothDevice, Int) -> Unit,
+    private val onPhyChanged: (BluetoothDevice, Int, Int, Int, Boolean) -> Unit = { _, _, _, _, _ -> },
 ) : BluetoothGattServerCallback() {
     private var protocolMode = byteArrayOf(0x01)
     private val lastOutputBuf = ByteArray(8)
@@ -149,6 +150,14 @@ internal class BleGattCallbackAdapter(
 
     override fun onNotificationSent(device: BluetoothDevice, status: Int) {
         onNotificationComplete(device, status)
+    }
+
+    override fun onPhyUpdate(device: BluetoothDevice, txPhy: Int, rxPhy: Int, status: Int) {
+        onPhyChanged(device, txPhy, rxPhy, status, true)
+    }
+
+    override fun onPhyRead(device: BluetoothDevice, txPhy: Int, rxPhy: Int, status: Int) {
+        onPhyChanged(device, txPhy, rxPhy, status, false)
     }
 
     @SuppressLint("MissingPermission")

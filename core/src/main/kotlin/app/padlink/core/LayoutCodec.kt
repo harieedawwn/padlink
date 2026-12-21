@@ -60,6 +60,8 @@ object LayoutCodec {
             landscape = layout.landscape.take(MAX_CONTROLS_PER_ORIENTATION).map { sanitizeControl(it) },
             portrait = layout.portrait.take(MAX_CONTROLS_PER_ORIENTATION).map { sanitizeControl(it) },
             opacity = layout.opacity.coerceIn(MIN_OPACITY, MAX_OPACITY),
+            stickCompL = layout.stickCompL.coerceIn(0f, Layout.MAX_STICK_COMP),
+            stickCompR = layout.stickCompR.coerceIn(0f, Layout.MAX_STICK_COMP),
         )
     }
 

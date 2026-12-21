@@ -49,6 +49,7 @@ fun SettingsScreen(
     settings: AppSettings,
     onUpdateSettings: (AppSettings) -> Unit,
     onOpenTouchTest: () -> Unit,
+    onOpenLatencyTest: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -158,6 +159,17 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_touch_test),
                 subtitle = stringResource(R.string.settings_touch_test_sub),
                 onClick = onOpenTouchTest,
+            )
+
+            SettingsActionCard(
+                title = stringResource(R.string.settings_latency_test),
+                subtitle = stringResource(R.string.settings_latency_test_sub),
+                onClick = onOpenLatencyTest,
+            )
+
+            AdvancedSettingsSection(
+                settings = settings,
+                onUpdateSettings = onUpdateSettings,
             )
 
             SettingsActionCard(

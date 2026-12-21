@@ -155,7 +155,13 @@ internal class MultiTouchTestView(context: Context) : View(context) {
         val area = PlayArea(0f, 0f, width.toFloat(), height.toFloat())
         val controls = if (isLandscape) current.landscape else current.portrait
         renderer.configure(current, controls, area, isLandscape, catalog, defaultAccentId, defaultStyle)
-        touchEngine.setControls(controls, area, floating = current.floatingSticks)
+        touchEngine.setControls(
+            controls,
+            area,
+            floating = current.floatingSticks,
+            stickCompL = current.stickCompL,
+            stickCompR = current.stickCompR,
+        )
         visualTracker.resetForControls(controls, touchEngine, renderer.controlCount)
         pointerCount = 0
         publishSnapshotIfChanged()

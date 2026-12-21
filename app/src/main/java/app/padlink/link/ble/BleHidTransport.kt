@@ -45,11 +45,26 @@ class BleHidTransport(
     val repairHint: StateFlow<Boolean> = _repairHint.asStateFlow()
     private val _bondedPcHint = MutableStateFlow(false)
     val bondedPcHint: StateFlow<Boolean> = _bondedPcHint.asStateFlow()
+    private val _phyLabel = MutableStateFlow("")
+    val phyLabel: StateFlow<String> = _phyLabel.asStateFlow()
     override var onRumble: (strong: Float, weak: Float) -> Unit = { _, _ -> }
+
+    @Volatile var prefer2mPhy: Boolean = true
 
     private val nameManager = BleAdapterNameManager(appCtx, handler) { name -> onPersistAdapterName(name) }
     private val pacer = BleSendPacer(onCoexWarning = { _coexWarning.value = true })
     private val rumbleStopRunnable = Runnable { onRumble(0f, 0f) }
+    private val confirmLogRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!session.canSendInput()) return
+            val s = pacer.drainConfirmSummary()
+            if (s.count > 0) {
+                val phy = _phyLabel.value.ifBlank { "?" }
+                ConnectionLog.record("ble_confirm med=${s.medianMs}ms p95=${s.p95Ms}ms n=${s.count} phy=$phy")
+            }
+            handler.postDelayed(this, CONFIRM_LOG_INTERVAL_MS)
+        }
+    }
     private var wantRunning = false
 
     private val gattHost: BleGattHost = BleGattHost(
@@ -87,7 +102,12 @@ class BleHidTransport(
         onBondedPcHint = { _bondedPcHint.value = it },
         onActivated = ::activateConnectedLink,
         onNeedAdvertise = { btManager?.adapter?.takeIf { it.isEnabled }?.let(::beginAdvertising) },
-        onStopRumble = { handler.removeCallbacks(rumbleStopRunnable); onRumble(0f, 0f) },
+        onStopRumble = {
+            handler.removeCallbacks(rumbleStopRunnable)
+            handler.removeCallbacks(confirmLogRunnable)
+            _phyLabel.value = ""
+            onRumble(0f, 0f)
+        },
         isWantRunning = { wantRunning },
         isBtEnabled = { btManager?.adapter?.isEnabled == true },
     )
@@ -104,6 +124,7 @@ class BleHidTransport(
         onBatteryCccdWrite = { session.batteryNotifyEnabled = it },
         onRumbleDecoded = ::handleRumble,
         onNotificationComplete = { dev, st -> pacer.onNotificationSent(); onRadioReady(); handler.post { session.onNotificationComplete(dev, st) } },
+        onPhyChanged = { dev, tx, rx, st, isUpdate -> handler.post { handlePhyResult(dev, tx, rx, st, isUpdate) } },
     )
 
     fun dismissCoexWarning() { _coexWarning.value = false }
@@ -130,6 +151,7 @@ class BleHidTransport(
         handler.post {
             // lesson 5: keep GATT server open while service lives; disconnect cancels connection and stops advertising.
             wantRunning = false; session.cancelTimers(); handler.removeCallbacks(rumbleStopRunnable)
+            handler.removeCallbacks(confirmLogRunnable); _phyLabel.value = ""
             onRumble(0f, 0f); radio.stopAdvertising(); radio.closePriorityClient()
             session.claimedDevice?.let(gattHost::cancelConnection)
             nameManager.restoreIfNeeded(btManager?.adapter, "stop")
@@ -140,7 +162,7 @@ class BleHidTransport(
 
     fun destroy() {
         handler.post {
-            wantRunning = false; handler.removeCallbacksAndMessages(null); onRumble(0f, 0f)
+            wantRunning = false; handler.removeCallbacksAndMessages(null); _phyLabel.value = ""; onRumble(0f, 0f)
             radio.stopAdvertising(); radio.closePriorityClient()
             nameManager.restoreIfNeeded(btManager?.adapter, "destroy")
             gattHost.close(); session.reset(); radio.unregisterReceivers(); _status.value = LinkStatus.Idle
@@ -170,12 +192,35 @@ class BleHidTransport(
 
     private fun activateConnectedLink(device: BluetoothDevice) {
         nameManager.restoreIfNeeded(btManager?.adapter, "connected")
-        updateConnectedStatus(); radio.requestHighPriorityClient(device); onRadioReady()
+        _phyLabel.value = ""
+        updateConnectedStatus(); radio.requestHighPriorityClient(device)
+        if (prefer2mPhy) gattHost.setPreferredPhy2M(device) else gattHost.readPhy(device)
+        handler.removeCallbacks(confirmLogRunnable)
+        handler.postDelayed(confirmLogRunnable, CONFIRM_LOG_INTERVAL_MS)
+        onRadioReady()
         ConnectionLog.record("ble_connected dev=${ConnectionLog.shortMac(device.address)}")
     }
 
+    private fun handlePhyResult(device: BluetoothDevice, txPhy: Int, rxPhy: Int, status: Int, isUpdate: Boolean) {
+        val tag = if (isUpdate) "ble_phy_update" else "ble_phy_read"
+        val txName = phyName(txPhy)
+        val rxName = phyName(rxPhy)
+        ConnectionLog.record("$tag dev=${ConnectionLog.shortMac(device.address)} tx=$txName rx=$rxName status=$status")
+        if (status == BluetoothGatt.GATT_SUCCESS && session.claimedDevice?.address == device.address) {
+            _phyLabel.value = if (txName == rxName) txName else "$txName/$rxName"
+        }
+    }
+
+    private fun phyName(phy: Int): String = when (phy) {
+        BluetoothDevice.PHY_LE_1M -> "1M"
+        BluetoothDevice.PHY_LE_2M -> "2M"
+        BluetoothDevice.PHY_LE_CODED -> "Coded"
+        else -> phy.toString()
+    }
+
     private fun handleBluetoothOff() {
-        session.cancelTimers(); handler.removeCallbacks(rumbleStopRunnable); onRumble(0f, 0f)
+        session.cancelTimers(); handler.removeCallbacks(rumbleStopRunnable); handler.removeCallbacks(confirmLogRunnable)
+        _phyLabel.value = ""; onRumble(0f, 0f)
         radio.stopAdvertising(); radio.closePriorityClient(); gattHost.close(); session.reset()
         if (wantRunning) { _failureKind.value = BleFailureKind.BLUETOOTH_OFF; _status.value = LinkStatus.Error(appCtx.getString(R.string.ble_off_message)) }
     }
@@ -199,5 +244,9 @@ class BleHidTransport(
         nameManager.restoreIfNeeded(btManager?.adapter, "no_advertiser")
         _failureKind.value = BleFailureKind.NO_ADVERTISER
         _status.value = LinkStatus.Error(appCtx.getString(R.string.ble_no_advertiser))
+    }
+
+    private companion object {
+        const val CONFIRM_LOG_INTERVAL_MS = 5_000L
     }
 }

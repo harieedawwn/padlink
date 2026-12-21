@@ -158,3 +158,43 @@ fn bye_frees_slot_and_wrong_ip_is_ignored() {
     assert!(!sink.plugged.contains_key(&slot));
     assert!(mgr.active_views().is_empty());
 }
+
+#[test]
+fn stats_packet_emitted_every_1s_with_gaps_and_scans() {
+    let scans = Arc::new(Mutex::new(ScanHistory::default()));
+    let mut mgr = SessionManager::with_scan_history(1, Arc::clone(&scans));
+    let mut sink = LogSink::new(false);
+    let t0 = Instant::now();
+    let (session, _, _) = welcome_of(&mgr.handle_packet(
+        addr(10), Packet::Hello { client_id: 77, name: "Phone".into() }, t0, &mut sink,
+    ));
+
+    // 20 ms cadence, then 60 ms stall during a PC WLAN scan
+    let s = GamepadState::default();
+    let _ = mgr.handle_packet(addr(10), Packet::State { session, seq: 1, time_ms: 1, state: s }, t0, &mut sink);
+    let _ = mgr.handle_packet(
+        addr(10), Packet::State { session, seq: 2, time_ms: 21, state: s }, t0 + Duration::from_millis(20), &mut sink,
+    );
+    let _ = mgr.handle_packet(
+        addr(10), Packet::State { session, seq: 3, time_ms: 81, state: s }, t0 + Duration::from_millis(80), &mut sink,
+    );
+    scans.lock().unwrap().record_explicit_window(t0 + Duration::from_millis(15), t0 + Duration::from_millis(100));
+    scans.lock().unwrap().set_wlan_flags(0x0007);
+
+    // Tick at +1000 ms emits STATS (alongside periodic FEEDBACK)
+    let out = mgr.tick(t0 + Duration::from_secs(1), &mut sink);
+    let stats_pkt = out.iter().find_map(|p| match proto::decode(&p.bytes) {
+        Some(pkt @ Packet::Stats { .. }) => Some(pkt),
+        _ => None,
+    });
+    assert_eq!(
+        stats_pkt,
+        Some(Packet::Stats {
+            session,
+            gaps_over_30ms: 1,
+            pc_scans: 1,
+            gaps_in_scan: 1,
+            flags: 0x0007,
+        })
+    );
+}

@@ -58,7 +58,9 @@ fun PlayScreen(
     metrics: LinkMetrics = LinkMetrics(),
     readPps: () -> Int = { metrics.packetsPerSec },
     coexWarning: Boolean,
+    wifi24Warning: Boolean = false,
     onDismissCoexWarning: () -> Unit,
+    onDismissWifi24Warning: () -> Unit = {},
     stateSink: PadStateSink,
     haptics: PadHaptics,
     neutralizeSignal: Int,
@@ -142,6 +144,7 @@ fun PlayScreen(
                 PadView(ctx).apply {
                     this.stateSink = stateSink
                     this.haptics = haptics
+                    this.unbufferedTouchEnabled = settings.advUnbufferedTouch
                     this.onOpenPanel = {
                         cancelAllAndNeutralize()
                         panelOpen = true
@@ -153,11 +156,17 @@ fun PlayScreen(
             update = { view ->
                 view.stateSink = stateSink
                 view.haptics = haptics
+                view.unbufferedTouchEnabled = settings.advUnbufferedTouch
                 view.bind(layout, catalog, settings.accent, settings.style)
             },
         )
 
-        if (coexWarning) {
+        val bannerText = when {
+            coexWarning -> stringResource(R.string.ble_coex_warning)
+            wifi24Warning -> stringResource(R.string.wifi_24ghz_warning)
+            else -> null
+        }
+        if (bannerText != null) {
             Surface(
                 shape = RoundedCornerShape(PadSpacing.CardRadius),
                 color = PadColors.WarningBg,
@@ -174,12 +183,12 @@ fun PlayScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.ble_coex_warning),
+                        text = bannerText,
                         style = MaterialTheme.typography.bodySmall,
                         color = PadColors.TextPrimary,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onDismissCoexWarning) {
+                    TextButton(onClick = if (coexWarning) onDismissCoexWarning else onDismissWifi24Warning) {
                         Text(text = stringResource(R.string.action_dismiss))
                     }
                 }

@@ -57,10 +57,12 @@ object LinkController {
     val bleCoexWarning: StateFlow<Boolean> get() = ble.coexWarning
     val bleRepairHint: StateFlow<Boolean> get() = ble.repairHint
     val bleBondedPcHint: StateFlow<Boolean> get() = ble.bondedPcHint
+    val blePhyLabel: StateFlow<String> get() = ble.phyLabel
     val discoveredPcs: StateFlow<List<DiscoveredPc>> get() = udp.discoveredPcs
     val udpJitterMs: StateFlow<Int?> get() = udp.jitterMs
     val udpMetrics: StateFlow<LinkMetrics> get() = udp.metrics
     val udpNoBeaconFallback: StateFlow<Boolean> get() = udp.noBeaconFallback
+    val wifi24Warning: StateFlow<Boolean> get() = udp.wifi24Warning
 
     var onSaveClientId: (Int) -> Unit = {}
     var onSaveLastHost: (String) -> Unit = {}
@@ -118,6 +120,12 @@ object LinkController {
         } else {
             udp.setClientId(cid)
         }
+        pump.applyTuning(
+            bleFastDispatch = settings.advBleFastDispatch,
+            udpFastKeepAlive = settings.advUdpFastKeepAlive,
+        )
+        ble.prefer2mPhy = settings.advBle2mPhy
+        udp.wifiBindSocketEnabled = settings.advWifiBindSocket
     }
 
     fun setPlayScreenActive(active: Boolean) {
@@ -184,6 +192,10 @@ object LinkController {
         if (initialized) ble.dismissCoexWarning()
     }
 
+    fun dismissWifi24Warning() {
+        if (initialized) udp.dismissWifi24Warning()
+    }
+
     fun currentPacketsPerSec(): Int = if (initialized) pump.packetsPerSec() else 0
 
     fun isHostOnWifiSubnet(host: String): Boolean = initialized && udp.isHostOnWifiSubnet(host)
@@ -223,6 +235,7 @@ object LinkController {
         stopAllTransports()
         pump.stop()
         haptics.cancelRumble()
+        haptics.shutdown()
         ble.destroy()
     }
 

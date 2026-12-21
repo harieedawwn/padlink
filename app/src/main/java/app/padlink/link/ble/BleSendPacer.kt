@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.SystemClock
 import app.padlink.core.HidReportEncoder
 import app.padlink.core.PadState
+import app.padlink.core.PercentileSummary
+import app.padlink.core.SampleBuffer
+import app.padlink.link.LatencyTestRecorder
 
 /**
  * Zero-allocation BLE send pacer and coexistence stall detector.
@@ -22,6 +25,7 @@ internal class BleSendPacer(
     private val reportBuf = ByteArray(HidReportEncoder.INPUT_REPORT_SIZE)
     private var inFlight = false
     private var inFlightSinceMs = 0L
+    private var inFlightSinceNs = 0L
     private var missedConfirmations = 0
     private var paceByTimeMode = false
     private var lastTimePacedSendMs = 0L
@@ -30,6 +34,10 @@ internal class BleSendPacer(
     private var stallWriteIdx = 0
     private var stallCount = 0
     private var coexWarningShown = false
+
+    private val confirmRing = IntArray(CONFIRM_RING_CAP)
+    private var confirmWriteIdx = 0
+    private var confirmCount = 0
 
     init {
         HidReportEncoder.encode(PadState(), reportBuf, 0)
@@ -42,9 +50,28 @@ internal class BleSendPacer(
     fun resetFlight() {
         synchronized(lock) {
             inFlight = false
+            inFlightSinceNs = 0L
             missedConfirmations = 0
             paceByTimeMode = false
+            confirmWriteIdx = 0
+            confirmCount = 0
         }
+    }
+
+    /** Drains confirmation durations since the last call and computes median/p95 outside the input path. */
+    fun drainConfirmSummary(): PercentileSummary {
+        val copy: IntArray
+        synchronized(lock) {
+            if (confirmCount == 0) return PercentileSummary()
+            copy = IntArray(confirmCount)
+            val start = if (confirmCount < CONFIRM_RING_CAP) 0 else confirmWriteIdx
+            for (i in 0 until confirmCount) {
+                copy[i] = confirmRing[(start + i) % CONFIRM_RING_CAP]
+            }
+            confirmWriteIdx = 0
+            confirmCount = 0
+        }
+        return SampleBuffer.summarizeIntArray(copy)
     }
 
     fun trySend(
@@ -74,6 +101,7 @@ internal class BleSendPacer(
             if (sent) {
                 inFlight = true
                 inFlightSinceMs = now
+                inFlightSinceNs = SystemClock.elapsedRealtimeNanos()
                 lastTimePacedSendMs = now
             }
             sent
@@ -84,9 +112,22 @@ internal class BleSendPacer(
 
     fun onNotificationSent() {
         val now = SystemClock.elapsedRealtime()
+        val nowNs = SystemClock.elapsedRealtimeNanos()
         var triggerCoex = false
+        var measuredConfirmMs = -1L
         synchronized(lock) {
-            val durMs = if (inFlight) (now - inFlightSinceMs).coerceAtLeast(0L) else 0L
+            val durMs = if (inFlight) {
+                val ns = (nowNs - inFlightSinceNs).coerceAtLeast(0L)
+                (ns + 500_000L) / 1_000_000L
+            } else {
+                0L
+            }
+            if (inFlight) {
+                measuredConfirmMs = durMs
+                confirmRing[confirmWriteIdx] = durMs.coerceAtMost(60_000L).toInt()
+                confirmWriteIdx = (confirmWriteIdx + 1) % CONFIRM_RING_CAP
+                if (confirmCount < CONFIRM_RING_CAP) confirmCount++
+            }
             inFlight = false
             missedConfirmations = 0
             paceByTimeMode = false
@@ -94,6 +135,7 @@ internal class BleSendPacer(
                 triggerCoex = recordStallLocked(now)
             }
         }
+        if (measuredConfirmMs >= 0L) LatencyTestRecorder.recordBleConfirm(measuredConfirmMs)
         if (triggerCoex) onCoexWarning()
     }
 
@@ -123,6 +165,7 @@ internal class BleSendPacer(
         private const val STALL_MS = 80L
         private const val STALL_WINDOW_MS = 10_000L
         private const val STALL_THRESHOLD_COUNT = 4
+        private const val CONFIRM_RING_CAP = 512
 
         @Suppress("DEPRECATION")
         @SuppressLint("MissingPermission")

@@ -122,6 +122,21 @@ fun LayoutSettingsSheet(
                 onUpdateLayout { it.copy(floatingSticks = checked) }
             }
 
+            Text(text = stringResource(R.string.layout_settings_game_dz_comp), style = MaterialTheme.typography.bodySmall, color = PadColors.TextSecondary)
+            StickCompSlider(
+                label = stringResource(R.string.stick_left),
+                value = layout.stickCompL,
+                onChangeLive = { v -> onUpdateLayoutLive { it.copy(stickCompL = v) } },
+                onCommit = onCommitLayout,
+            )
+            StickCompSlider(
+                label = stringResource(R.string.stick_right),
+                value = layout.stickCompR,
+                onChangeLive = { v -> onUpdateLayoutLive { it.copy(stickCompR = v) } },
+                onCommit = onCommitLayout,
+            )
+            Text(text = stringResource(R.string.layout_settings_game_dz_help), style = MaterialTheme.typography.bodySmall, color = PadColors.TextSecondary)
+
             Text(text = stringResource(R.string.layout_settings_style), style = MaterialTheme.typography.bodySmall, color = PadColors.TextSecondary)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PadSpacing.Xxs)) {
                 val styles = listOf(
@@ -209,6 +224,31 @@ private fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean
     ) {
         Text(text = title, style = MaterialTheme.typography.bodyMedium, color = PadColors.TextPrimary, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun StickCompSlider(
+    label: String,
+    value: Float,
+    onChangeLive: (Float) -> Unit,
+    onCommit: () -> Unit,
+) {
+    val clamped = value.coerceIn(0f, Layout.MAX_STICK_COMP)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(text = label, style = MaterialTheme.typography.bodySmall, color = PadColors.TextPrimary)
+            Text(text = "${(clamped * 100f).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = PadColors.TextPrimary)
+        }
+        Slider(
+            value = clamped,
+            onValueChange = { next ->
+                val stepped = (next * 100f).roundToInt() / 100f
+                onChangeLive(stepped.coerceIn(0f, Layout.MAX_STICK_COMP))
+            },
+            onValueChangeFinished = onCommit,
+            valueRange = 0f..Layout.MAX_STICK_COMP,
+        )
     }
 }
 

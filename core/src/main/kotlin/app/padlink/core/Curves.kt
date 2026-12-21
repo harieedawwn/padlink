@@ -26,6 +26,7 @@ object Curves {
         curve: Float,
         out: FloatArray,
         outOffset: Int = 0,
+        compensation: Float = 0f,
     ) {
         val fullTravel = 0.5f * controlWidthPx * STICK_TRAVEL_RATIO
         if (fullTravel <= 0f) {
@@ -52,8 +53,14 @@ object Curves {
         val rescaled = ((mag - dz) / (1f - dz)).coerceIn(0f, 1f)
         val c = curve.coerceIn(0.5f, 2.5f)
         val shaped = if (c == 1.0f) rescaled else rescaled.toDouble().pow(c.toDouble()).toFloat()
-        out[outOffset] = (ux * shaped).coerceIn(-1f, 1f)
-        out[outOffset + 1] = (uy * shaped).coerceIn(-1f, 1f)
+        val comp = compensation.coerceIn(0f, Layout.MAX_STICK_COMP)
+        val finalMag = when {
+            shaped <= 0f -> 0f
+            comp > 0f -> (comp + (1f - comp) * shaped).coerceIn(0f, 1f)
+            else -> shaped
+        }
+        out[outOffset] = (ux * finalMag).coerceIn(-1f, 1f)
+        out[outOffset + 1] = (uy * finalMag).coerceIn(-1f, 1f)
     }
 
     /**

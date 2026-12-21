@@ -1,8 +1,10 @@
 package app.padlink.link.udp
 
+import android.net.Network
 import app.padlink.core.PadState
 import app.padlink.core.UdpPacket
 import app.padlink.core.UdpPacketCodec
+import app.padlink.link.ConnectionLog
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -26,20 +28,71 @@ internal class UdpSocketIo {
 
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var currentTrafficClass = UdpConstants.TRAFFIC_CLASS_EF
+    @Volatile var isBoundToNetwork: Boolean = false
+        private set
 
-    fun open(): Boolean = synchronized(sendLock) {
+    fun open(bindNetwork: Network? = null): Boolean = synchronized(sendLock) {
         if (socket != null) return true
-        socket = try {
+        socket = createSocket(bindNetwork)
+        socket != null
+    }
+
+    fun reopen(bindNetwork: Network?): Boolean = synchronized(sendLock) {
+        try {
+            socket?.close()
+        } catch (_: Throwable) {
+        }
+        socket = null
+        isBoundToNetwork = false
+        socket = createSocket(bindNetwork)
+        socket != null
+    }
+
+    private fun createSocket(bindNetwork: Network?): DatagramSocket? {
+        var bound = false
+        var sock = try {
             DatagramSocket(null).apply {
                 reuseAddress = true
                 trafficClass = currentTrafficClass
                 soTimeout = UdpConstants.RECV_TIMEOUT_IDLE_MS
-                bind(InetSocketAddress(UdpConstants.PHONE_PORT))
             }
         } catch (_: Throwable) {
+            return null
+        }
+        if (bindNetwork != null) {
+            try {
+                bindNetwork.bindSocket(sock)
+                bound = true
+                ConnectionLog.record("udp_wifi_bind ok=true")
+            } catch (t: Throwable) {
+                ConnectionLog.record("udp_wifi_bind ok=false err=${t.javaClass.simpleName}")
+                try {
+                    sock.close()
+                } catch (_: Throwable) {
+                }
+                sock = try {
+                    DatagramSocket(null).apply {
+                        reuseAddress = true
+                        trafficClass = currentTrafficClass
+                        soTimeout = UdpConstants.RECV_TIMEOUT_IDLE_MS
+                    }
+                } catch (_: Throwable) {
+                    return null
+                }
+            }
+        }
+        return try {
+            sock.bind(InetSocketAddress(UdpConstants.PHONE_PORT))
+            isBoundToNetwork = bound
+            sock
+        } catch (_: Throwable) {
+            try {
+                sock.close()
+            } catch (_: Throwable) {
+            }
+            isBoundToNetwork = false
             null
         }
-        socket != null
     }
 
     fun close() = synchronized(sendLock) {
@@ -48,6 +101,7 @@ internal class UdpSocketIo {
         } catch (_: Throwable) {
         }
         socket = null
+        isBoundToNetwork = false
     }
 
     fun setTrafficClass(tc: Int): Boolean = synchronized(sendLock) {

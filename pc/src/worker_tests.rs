@@ -159,10 +159,11 @@ fn beacon_stall_200ms_does_not_delay_state_handling() {
             move |_active| {
                 hk_started.store(true, Ordering::Release);
                 thread::sleep(Duration::from_millis(200));
-                Ipv4Addr::LOCALHOST
+                (Ipv4Addr::LOCALHOST, false)
             },
             || true,
             |_url| {},
+            |_on_wifi| {},
         );
     });
 

@@ -1,19 +1,13 @@
 package app.padlink.link.udp
 
 import android.content.Context
+import android.net.Network
 import android.os.Build
 import android.os.SystemClock
 import app.padlink.R
-import app.padlink.core.DiscoveredPc
-import app.padlink.core.DscpProbe
-import app.padlink.core.LinkMetrics
-import app.padlink.core.LinkStatus
-import app.padlink.core.PadState
-import app.padlink.core.PadTransport
-import app.padlink.core.RttTracker
-import app.padlink.core.UdpPacket
-import app.padlink.core.UdpPacketCodec
+import app.padlink.core.*
 import app.padlink.link.ConnectionLog
+import app.padlink.link.LatencyTestRecorder
 import java.io.IOException
 import java.net.InetAddress
 import java.net.SocketTimeoutException
@@ -22,8 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * UDP transport for both Wi-Fi LAN and USB tethering (same protocol on ports 47800/47801).
- * Never binds to a specific Network. Delegates socket I/O and buffer reuse to [UdpSocketIo].
+ * UDP transport for Wi-Fi LAN and USB tethering (same protocol on ports 47800/47801).
+ * In Wi-Fi mode binds a fresh unconnected socket to the PC's Wi-Fi Network when enabled;
+ * USB tethering and hotspot stay unbound. Never uses bindProcessToNetwork.
  */
 class UdpTransport(
     private val appContext: Context,
@@ -34,6 +29,7 @@ class UdpTransport(
 
     private val io = UdpSocketIo()
     private val locks = UdpLocks(appContext)
+    private val scanMonitor = WifiScanMonitor(appContext)
     private val rttTracker = RttTracker(20)
     private val dscpProbe = DscpProbe()
     private val pcMap = LinkedHashMap<Pair<Int, String>, DiscoveredPc>()
@@ -48,10 +44,13 @@ class UdpTransport(
     val jitterMs: StateFlow<Int?> = _jitterMs.asStateFlow()
     private val _noBeaconFallback = MutableStateFlow(false)
     val noBeaconFallback: StateFlow<Boolean> = _noBeaconFallback.asStateFlow()
+    private val _wifi24Warning = MutableStateFlow(false)
+    val wifi24Warning: StateFlow<Boolean> = _wifi24Warning.asStateFlow()
     private val _mode = MutableStateFlow(UdpMode.WIFI)
     val mode: StateFlow<UdpMode> = _mode.asStateFlow()
 
     override var onRumble: (strong: Float, weak: Float) -> Unit = { _, _ -> }
+    @Volatile var wifiBindSocketEnabled: Boolean = true
 
     @Volatile private var running = false
     @Volatile private var byePending = false
@@ -64,8 +63,11 @@ class UdpTransport(
     @Volatile private var pendingTargetHost: String? = null
     @Volatile private var pendingTargetPort = UdpConstants.PC_PORT
     @Volatile private var pendingTargetName: String? = null
+    @Volatile private var pendingReopen = false
+    @Volatile private var pendingBindNet: Network? = null
 
     private var worker: Thread? = null
+    private var wifi24WarningShown = false
     private var lastHelloMs = 0L
     private var helloCount = 0
     private var lastFeedbackMs = 0L
@@ -78,7 +80,8 @@ class UdpTransport(
     private var discoveryStartedMs = 0L
 
     fun setClientId(id: Int) { clientId = if (id == 0) 1 else id }
-    fun isHostOnWifiSubnet(host: String): Boolean = resolveIpv4Literal(host)?.let(locks::isPcOnWifiSubnet) == true
+    fun dismissWifi24Warning() { _wifi24Warning.value = false }
+    fun isHostOnWifiSubnet(host: String): Boolean = locks.resolveIpv4Literal(host)?.let(locks::isPcOnWifiSubnet) == true
 
     fun startDiscovery(mode: UdpMode) {
         _mode.value = mode; pendingTargetHost = null; pendingTargetName = null
@@ -92,14 +95,18 @@ class UdpTransport(
 
     override fun start() {
         if (running) return
-        if (!io.open()) {
+        val host = pendingTargetHost
+        val initialNet = if (host != null && _mode.value == UdpMode.WIFI && wifiBindSocketEnabled) {
+            locks.resolveIpv4Literal(host)?.let(locks::findWifiNetworkForPc)
+        } else null
+        if (!io.open(initialNet)) {
             ConnectionLog.record("udp_socket_open_fail mode=${_mode.value}")
             _status.value = LinkStatus.Error(appContext.getString(R.string.udp_error_socket))
             return
         }
-        running = true
-        val host = pendingTargetHost
-        if (host != null) beginConnecting(host, pendingTargetPort, pendingTargetName.orEmpty()) else beginDiscovering()
+        scanMonitor.register(); running = true
+        if (host != null) beginConnecting(host, pendingTargetPort, pendingTargetName.orEmpty(), skipReopen = true)
+        else beginDiscovering(skipReopen = true)
         worker = Thread(::runLoop, "PadLink-Udp").apply { start() }
     }
 
@@ -108,55 +115,45 @@ class UdpTransport(
         if (shouldBye) byePending = true
         running = false
         if (shouldBye) joinWorker()
-        phase = Phase.IDLE; byePending = false; io.close(); joinWorker(); worker = null
-        locks.releaseAll(); clearSessionState()
+        phase = Phase.IDLE; byePending = false; pendingReopen = false; pendingBindNet = null
+        io.close(); joinWorker(); worker = null; scanMonitor.unregister(); locks.releaseAll(); clearSessionState()
         _discoveredPcs.value = emptyList(); _noBeaconFallback.value = false; _status.value = LinkStatus.Idle
         ConnectionLog.record("udp_stop mode=${_mode.value}")
     }
 
-    private fun joinWorker() {
-        try { worker?.join(150L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
-    }
+    private fun joinWorker() { try { worker?.join(150L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
 
     override fun send(s: PadState): Boolean {
         if (phase != Phase.CONNECTED) return true
-        val addr = targetAddr ?: return true
-        val session = activeSession
-        if (session == 0) return true
-        return io.sendState(session, addr, targetPort, s, SystemClock.elapsedRealtime())
+        val addr = targetAddr ?: return true; val session = activeSession
+        return if (session == 0) true else io.sendState(session, addr, targetPort, s, SystemClock.elapsedRealtime())
     }
 
-    private fun beginDiscovering() {
+    private fun beginDiscovering(skipReopen: Boolean = false) {
         clearSessionState(); phase = Phase.DISCOVERING
+        if (!skipReopen && io.isBoundToNetwork) { pendingBindNet = null; pendingReopen = true }
         discoveryStartedMs = SystemClock.elapsedRealtime(); _noBeaconFallback.value = false
         synchronized(pcMap) { pcMap.clear() }
         _discoveredPcs.value = emptyList(); locks.releaseWifi(); locks.acquireMulticast()
-        _status.value = LinkStatus.Waiting
-        ConnectionLog.record("udp_discover_start mode=${_mode.value}")
+        _status.value = LinkStatus.Waiting; ConnectionLog.record("udp_discover_start mode=${_mode.value}")
     }
 
-    private fun beginConnecting(host: String, port: Int, name: String) {
-        val resolved = resolveIpv4Literal(host)
-        if (resolved == null) {
-            _status.value = LinkStatus.Error(appContext.getString(R.string.udp_error_invalid_ip))
-            return
+    private fun beginConnecting(host: String, port: Int, name: String, skipReopen: Boolean = false) {
+        val resolved = locks.resolveIpv4Literal(host) ?: run {
+            _status.value = LinkStatus.Error(appContext.getString(R.string.udp_error_invalid_ip)); return
         }
         clearSessionState(); targetAddr = resolved; targetPort = port; targetName = name.ifBlank { host }
+        if (!skipReopen) {
+            val wifiNet = if (_mode.value == UdpMode.WIFI && wifiBindSocketEnabled) locks.findWifiNetworkForPc(resolved) else null
+            if (wifiNet != null || io.isBoundToNetwork) { pendingBindNet = wifiNet; pendingReopen = true }
+        }
         lastHelloMs = 0L; helloCount = 0; phase = Phase.CONNECTING
         locks.releaseWifi(); locks.acquireMulticast(); _status.value = LinkStatus.Connecting
-        ConnectionLog.record("udp_connect_start mode=${_mode.value} port=$port")
-    }
-
-    private fun resolveIpv4Literal(host: String): InetAddress? {
-        val parts = host.trim().split('.')
-        if (parts.size != 4) return null
-        val bytes = ByteArray(4) { i -> parts[i].toIntOrNull()?.takeIf { it in 0..255 }?.toByte() ?: return null }
-        return try { InetAddress.getByAddress(bytes) } catch (_: Throwable) { null }
+        ConnectionLog.record("udp_connect_start mode=${_mode.value} port=$port bindWifi=${_mode.value == UdpMode.WIFI && wifiBindSocketEnabled}")
     }
 
     private fun clearSessionState() {
-        activeSession = 0; rttTracker.reset(); dscpProbe.reset()
-        io.setTrafficClass(UdpConstants.TRAFFIC_CLASS_EF)
+        activeSession = 0; rttTracker.reset(); dscpProbe.reset(); io.setTrafficClass(UdpConstants.TRAFFIC_CLASS_EF)
         lastLossPermille = null; lastMaxGapMs = null; _jitterMs.value = null; _metrics.value = LinkMetrics()
         if (lastRumbleStrong != 0 || lastRumbleWeak != 0) { lastRumbleStrong = 0; lastRumbleWeak = 0; onRumble(0f, 0f) }
     }
@@ -166,12 +163,14 @@ class UdpTransport(
         var cachedClientId = clientId
         var helloBytes = UdpPacketCodec.encodeHello(cachedClientId, phoneName)
         while (running) {
+            if (pendingReopen) {
+                val net = pendingBindNet; pendingReopen = false; pendingBindNet = null
+                if (!io.reopen(net)) io.open(null)
+            }
             val now = SystemClock.elapsedRealtime()
             val addr = targetAddr
             when (phase) {
-                Phase.DISCOVERING -> if (pruneBeacons(now) && now - discoveryStartedMs >= UdpConstants.NO_BEACON_FALLBACK_MS) {
-                    _noBeaconFallback.value = true
-                }
+                Phase.DISCOVERING -> if (pruneBeacons(now) && now - discoveryStartedMs >= UdpConstants.NO_BEACON_FALLBACK_MS) _noBeaconFallback.value = true
                 Phase.CONNECTING -> if (addr != null && now - lastHelloMs >= UdpConstants.HELLO_INTERVAL_MS) {
                     val curId = clientId
                     if (curId != cachedClientId) { cachedClientId = curId; helloBytes = UdpPacketCodec.encodeHello(curId, phoneName) }
@@ -189,9 +188,7 @@ class UdpTransport(
                 val msg = io.receive(isConnected = phase == Phase.CONNECTED) ?: continue
                 handleIncoming(msg, SystemClock.elapsedRealtime())
             } catch (_: SocketTimeoutException) {
-            } catch (_: IOException) {
-                if (!running) break
-            }
+            } catch (_: IOException) { if (!running) break }
         }
         val addr = targetAddr; val session = activeSession
         if (byePending && addr != null && session != 0) {
@@ -201,30 +198,25 @@ class UdpTransport(
     }
 
     private fun handleIncoming(msg: ReceivedDatagram, now: Long) {
+        val samePeer = msg.address == targetAddr && msg.port == targetPort
         when (val pkt = msg.packet) {
             is UdpPacket.Beacon -> if (phase == Phase.DISCOVERING) {
                 val host = msg.address.hostAddress ?: return
-                val key = pkt.pcId to host
                 val (isNew, snapshot) = synchronized(pcMap) {
-                    val fresh = !pcMap.containsKey(key)
+                    val key = pkt.pcId to host; val fresh = !pcMap.containsKey(key)
                     pcMap[key] = DiscoveredPc(pkt.pcId, pkt.name, host, msg.port, now)
                     fresh to sortedBeaconsLocked()
                 }
-                if (isNew) {
-                    val onWifi = locks.isPcOnWifiSubnet(msg.address)
-                    ConnectionLog.record("udp_beacon mode=${_mode.value} onWifiSubnet=$onWifi")
-                }
+                if (isNew) ConnectionLog.record("udp_beacon mode=${_mode.value} onWifiSubnet=${locks.isPcOnWifiSubnet(msg.address)}")
                 _noBeaconFallback.value = false; _discoveredPcs.value = snapshot
             }
-            is UdpPacket.Welcome -> if (phase == Phase.CONNECTING && msg.address == targetAddr && msg.port == targetPort) {
-                handleWelcome(pkt, now)
+            is UdpPacket.Welcome -> if (phase == Phase.CONNECTING && samePeer) handleWelcome(pkt, now)
+            is UdpPacket.Feedback -> if (phase == Phase.CONNECTED && pkt.session == activeSession && samePeer) handleFeedback(pkt, now)
+            is UdpPacket.Stats -> if (phase == Phase.CONNECTED && pkt.session == activeSession && samePeer) {
+                LatencyTestRecorder.recordPcStats(pkt.gapsOver30Ms, pkt.pcScans, pkt.gapsInScan)
             }
-            is UdpPacket.Feedback -> if (phase == Phase.CONNECTED && pkt.session == activeSession && msg.address == targetAddr && msg.port == targetPort) {
-                handleFeedback(pkt, now)
-            }
-            is UdpPacket.Bye -> if (phase == Phase.CONNECTED && pkt.session == activeSession && msg.address == targetAddr && msg.port == targetPort) {
-                ConnectionLog.record("udp_bye_recv mode=${_mode.value}")
-                beginDiscovering()
+            is UdpPacket.Bye -> if (phase == Phase.CONNECTED && pkt.session == activeSession && samePeer) {
+                ConnectionLog.record("udp_bye_recv mode=${_mode.value}"); beginDiscovering()
             }
             is UdpPacket.Hello, is UdpPacket.State -> {}
         }
@@ -236,7 +228,9 @@ class UdpTransport(
             activeSession = pkt.session; lastFeedbackMs = now; lastStatusPublishMs = 0L; lastRttLogMs = now
             dscpProbe.reset(); io.setTrafficClass(UdpConstants.TRAFFIC_CLASS_EF)
             phase = Phase.CONNECTED; locks.releaseMulticast()
-            locks.acquireLowLatencyIfWifi(isWifiMode = _mode.value == UdpMode.WIFI, targetAddr = targetAddr)
+            val isWifi = _mode.value == UdpMode.WIFI
+            locks.acquireLowLatencyIfWifi(isWifiMode = isWifi, targetAddr = targetAddr)
+            if (isWifi) checkWifi24GhzWarning(targetAddr)
             _status.value = LinkStatus.Connected(name = targetName, rttMs = null)
             onConnectedHost(targetAddr?.hostAddress.orEmpty(), targetPort, targetName)
         } else {
@@ -249,23 +243,29 @@ class UdpTransport(
         }
     }
 
+    private fun checkWifi24GhzWarning(addr: InetAddress?) {
+        val net = locks.findWifiNetworkForPc(addr) ?: return
+        val freq = locks.readWifiFrequencyMhz(net)
+        ConnectionLog.record("udp_wifi_freq mhz=${freq ?: -1}")
+        if (!wifi24WarningShown && locks.is24Ghz(freq)) { wifi24WarningShown = true; _wifi24Warning.value = true }
+    }
+
     private fun handleFeedback(pkt: UdpPacket.Feedback, now: Long) {
         lastFeedbackMs = now; lastLossPermille = pkt.lossPermille; lastMaxGapMs = pkt.maxGapMs
+        LatencyTestRecorder.recordLossPermille(pkt.lossPermille)
         if (pkt.echoTimeMs != 0) {
             val rtt = (now.toInt() - pkt.echoTimeMs).toLong()
             if (rtt in 0L..5000L) {
-                rttTracker.record(rtt)
-                val p95 = rttTracker.p95Ms ?: rtt.toInt()
-                dscpProbe.onSample(rtt, p95, now)?.let { action ->
+                rttTracker.record(rtt); LatencyTestRecorder.recordRtt(rtt)
+                dscpProbe.onSample(rtt, rttTracker.p95Ms ?: rtt.toInt(), now)?.let { action ->
                     val ok = io.setTrafficClass(action.trafficClass)
-                    ConnectionLog.record("udp_dscp tc=0x${action.trafficClass.toString(16)} ok=$ok done=${action.finished} efP95=${action.efP95} zP95=${action.zeroP95}")
+                    ConnectionLog.record("udp_dscp tc=0x${action.trafficClass.toString(16)} ok=$ok done=${action.finished} efP95=${action.efP95} cs4P95=${action.cs4P95} zP95=${action.zeroP95}")
                 }
             }
         }
         val rumbleNonZero = pkt.strong != 0 || pkt.weak != 0
         if (pkt.strong != lastRumbleStrong || pkt.weak != lastRumbleWeak || rumbleNonZero) {
-            lastRumbleStrong = pkt.strong; lastRumbleWeak = pkt.weak
-            onRumble(pkt.strong / 255f, pkt.weak / 255f)
+            lastRumbleStrong = pkt.strong; lastRumbleWeak = pkt.weak; onRumble(pkt.strong / 255f, pkt.weak / 255f)
         }
         val pps = packetsPerSecProvider()
         if (now - lastStatusPublishMs >= UdpConstants.STATUS_UPDATE_MIN_MS) {
@@ -282,7 +282,7 @@ class UdpTransport(
     private fun sortedBeaconsLocked(): List<DiscoveredPc> {
         val preferUsb = _mode.value == UdpMode.USB
         return pcMap.values.sortedBy { pc ->
-            val onWifi = resolveIpv4Literal(pc.host)?.let(locks::isPcOnWifiSubnet) == true
+            val onWifi = locks.resolveIpv4Literal(pc.host)?.let(locks::isPcOnWifiSubnet) == true
             if (preferUsb) (if (onWifi) 1 else 0) else (if (onWifi) 0 else 1)
         }
     }

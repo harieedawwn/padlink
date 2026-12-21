@@ -128,7 +128,7 @@ pub fn run_receive_loop(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_housekeeping_loop<F, P, U>(
+pub fn run_housekeeping_loop<F, P, U, W>(
     hostname: String,
     port: u16,
     snapshot: Arc<Mutex<SharedSnapshot>>,
@@ -138,10 +138,12 @@ pub fn run_housekeeping_loop<F, P, U>(
     mut beacon_step: F,
     mut probe_driver: P,
     mut open_driver_url: U,
+    mut wlan_step: W,
 ) where
-    F: FnMut(&[Ipv4Addr]) -> Ipv4Addr,
+    F: FnMut(&[Ipv4Addr]) -> (Ipv4Addr, bool),
     P: FnMut() -> bool,
     U: FnMut(&str),
+    W: FnMut(bool),
 {
     let mut printer = ScreenPrinter::new();
     let mut best_ip = Ipv4Addr::LOCALHOST;
@@ -149,6 +151,8 @@ pub fn run_housekeeping_loop<F, P, U>(
     let mut last_beacon: Option<Instant> = None;
     let mut last_driver_retry = Instant::now();
     let mut last_screen_key: Option<(Ipv4Addr, bool, Vec<SlotView>)> = None;
+    let mut last_wlan_active = false;
+    let mut prev_had_clients = false;
 
     while !stop.load(Ordering::Relaxed) {
         let now = Instant::now();
@@ -167,12 +171,22 @@ pub fn run_housekeeping_loop<F, P, U>(
             }
         }
 
-        let beacon_due = last_beacon
-            .map(|t| now.saturating_duration_since(t) >= BEACON_INTERVAL)
-            .unwrap_or(true);
+        let has_clients = !snap.active_ips.is_empty();
+        let clients_toggled = has_clients != prev_had_clients;
+        prev_had_clients = has_clients;
+        let beacon_due = clients_toggled
+            || last_beacon
+                .map(|t| now.saturating_duration_since(t) >= BEACON_INTERVAL)
+                .unwrap_or(true);
         if beacon_due {
             last_beacon = Some(now);
-            best_ip = beacon_step(&snap.active_ips);
+            let (ip, on_wifi) = beacon_step(&snap.active_ips);
+            best_ip = ip;
+            let wlan_active = has_clients && on_wifi;
+            if wlan_active != last_wlan_active {
+                wlan_step(wlan_active);
+                last_wlan_active = wlan_active;
+            }
         }
 
         if draw_screen {
@@ -191,6 +205,10 @@ pub fn run_housekeeping_loop<F, P, U>(
         }
 
         thread::sleep(HOUSEKEEPING_POLL);
+    }
+
+    if last_wlan_active {
+        wlan_step(false);
     }
 }
 

@@ -8,6 +8,7 @@ sealed class Screen {
     data class Edit(val id: String) : Screen()
     data object Settings : Screen()
     data object TouchTest : Screen()
+    data object LatencyTest : Screen()
 
     companion object {
         val Saver: Saver<Screen, List<String>> = Saver(
@@ -18,6 +19,7 @@ sealed class Screen {
                     is Edit -> listOf("edit", screen.id)
                     is Settings -> listOf("settings")
                     is TouchTest -> listOf("touch_test")
+                    is LatencyTest -> listOf("latency_test")
                 }
             },
             restore = { saved ->
@@ -26,6 +28,7 @@ sealed class Screen {
                     "edit" -> saved.getOrNull(1)?.let { Edit(it) } ?: Home
                     "settings" -> Settings
                     "touch_test" -> TouchTest
+                    "latency_test" -> LatencyTest
                     else -> Home
                 }
             },

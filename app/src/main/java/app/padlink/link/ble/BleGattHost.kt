@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.BatteryManager
+import app.padlink.link.ConnectionLog
 import java.util.ArrayDeque
 
 /**
@@ -109,6 +110,33 @@ internal class BleGattHost(
         val srv = server ?: return
         if (batteryNotifyEnabled && linkEncrypted && !inFlight) {
             BleSendPacer.notifyChar(srv, dev, schema.batteryChar, byteArrayOf(pct.toByte()))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun setPreferredPhy2M(device: BluetoothDevice) {
+        val srv = server ?: return
+        if (!BlePermissions.hasAll(appCtx)) return
+        try {
+            srv.setPreferredPhy(
+                device,
+                BluetoothDevice.PHY_LE_2M_MASK,
+                BluetoothDevice.PHY_LE_2M_MASK,
+                BluetoothDevice.PHY_OPTION_NO_PREFERRED,
+            )
+            ConnectionLog.record("ble_phy_req_2m dev=${ConnectionLog.shortMac(device.address)}")
+        } catch (t: Throwable) {
+            ConnectionLog.record("ble_phy_req_2m_err err=${t.javaClass.simpleName}")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun readPhy(device: BluetoothDevice) {
+        val srv = server ?: return
+        if (!BlePermissions.hasAll(appCtx)) return
+        try {
+            srv.readPhy(device)
+        } catch (_: Throwable) {
         }
     }
 }

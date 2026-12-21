@@ -5,13 +5,16 @@ use crate::proto::{
 use crate::sink::{DriverStatus, PadSink, SinkError};
 pub use crate::slot::SlotView;
 use crate::slot::{PendingState, SlotEntry};
+use crate::stats::ScanHistory;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MAX_SLOTS: usize = 4;
 pub const NEUTRAL_TIMEOUT: Duration = Duration::from_millis(500);
 pub const UNPLUG_TIMEOUT: Duration = Duration::from_secs(10);
 pub const FEEDBACK_INTERVAL: Duration = Duration::from_millis(200);
+pub const STATS_INTERVAL: Duration = Duration::from_secs(1);
 
 pub struct OutgoingPacket {
     pub to: SocketAddr,
@@ -25,14 +28,21 @@ pub fn is_seq_newer(seq: u32, last: u32) -> bool {
 pub struct SessionManager {
     slots: Vec<Option<SlotEntry>>,
     next_session: u32,
+    scan_history: Arc<Mutex<ScanHistory>>,
 }
 
 impl SessionManager {
+    #[allow(dead_code)]
     pub fn new(seed: u32) -> Self {
+        Self::with_scan_history(seed, Arc::new(Mutex::new(ScanHistory::default())))
+    }
+
+    pub fn with_scan_history(seed: u32, scan_history: Arc<Mutex<ScanHistory>>) -> Self {
         let initial = if seed == 0 { 1 } else { seed };
         Self {
             slots: (0..MAX_SLOTS).map(|_| None).collect(),
             next_session: initial,
+            scan_history,
         }
     }
 
@@ -90,7 +100,10 @@ impl SessionManager {
                     self.flush_pending(&mut pending, now, sink, &mut out);
                     self.handle_bye(*src, *session, sink);
                 }
-                Packet::Beacon { .. } | Packet::Welcome { .. } | Packet::Feedback { .. } => {}
+                Packet::Beacon { .. }
+                | Packet::Welcome { .. }
+                | Packet::Feedback { .. }
+                | Packet::Stats { .. } => {}
             }
         }
         self.flush_pending(&mut pending, now, sink, &mut out);
@@ -120,7 +133,8 @@ impl SessionManager {
                 entry.neutral_sent = true;
             }
             // echo_time_ms = 0 for tick() so PC hold time never inflates RTT.
-            Self::maybe_push_feedback(entry, 0, now, sink, &mut out, false);
+            entry.maybe_push_feedback(0, now, sink, &mut out, false);
+            entry.maybe_push_stats(now, &self.scan_history, &mut out);
         }
         out
     }
@@ -152,12 +166,20 @@ impl SessionManager {
         } else {
             (1, None)
         };
+        let prev_state_at = entry.last_state_at;
+        let state_changed = state != entry.last_state;
         entry.has_seq = true;
         entry.last_seq = seq;
         entry.last_time_ms = time_ms;
         entry.last_state_at = now;
+        entry.last_state = state;
         entry.neutral_sent = false;
         entry.stats.record(seq_delta, gap_ms, now);
+        if let Some(gap) = gap_ms {
+            let guard = self.scan_history.lock().ok();
+            let scans = guard.as_deref().map(|h| h.windows()).unwrap_or(&[]);
+            entry.gap_tracker.record_gap(gap, state_changed, prev_state_at, now, scans);
+        }
 
         let slot_pending = pending[idx].get_or_insert(PendingState {
             newest: state,
@@ -188,32 +210,7 @@ impl SessionManager {
             let _ = sink.update(entry.slot, &ps.newest);
             entry.last_applied_buttons = ps.newest.buttons;
             let echo_ms = entry.last_time_ms;
-            Self::maybe_push_feedback(entry, echo_ms, now, sink, out, true);
-        }
-    }
-
-    fn maybe_push_feedback(
-        entry: &mut SlotEntry,
-        echo_time_ms: u32,
-        now: Instant,
-        sink: &mut dyn PadSink,
-        out: &mut Vec<OutgoingPacket>,
-        send_if_first: bool,
-    ) {
-        let Some(addr) = entry.addr else { return };
-        let rumble = sink.rumble(entry.slot).unwrap_or(entry.last_rumble);
-        let changed = rumble != entry.last_rumble;
-        let first = send_if_first && !entry.has_sent_feedback;
-        let due = now.saturating_duration_since(entry.last_feedback_at) >= FEEDBACK_INTERVAL;
-        if changed || first || due {
-            entry.last_rumble = rumble;
-            entry.last_feedback_at = now;
-            entry.has_sent_feedback = true;
-            let (loss_permille, max_gap_ms) = entry.stats.metrics(now);
-            out.push(OutgoingPacket {
-                to: addr,
-                bytes: proto::encode_feedback(entry.session, echo_time_ms, rumble.0, rumble.1, loss_permille, max_gap_ms),
-            });
+            entry.maybe_push_feedback(echo_ms, now, sink, out, true);
         }
     }
 
@@ -262,7 +259,8 @@ impl SessionManager {
             } else {
                 let _ = sink.update(entry.slot, &GamepadState::default());
             }
-            entry.reset_for_hello(name, src, session, now);
+            let scan_base = self.scan_history.lock().map(|h| h.total_scans()).unwrap_or(0);
+            entry.reset_for_hello(name, src, session, now, scan_base);
             out.push(OutgoingPacket { to: src, bytes: proto::encode_welcome(session, entry.slot, WELCOME_OK) });
             return;
         }
@@ -274,7 +272,8 @@ impl SessionManager {
             return Self::push_refusal(out, src, Self::map_sink_err(e));
         }
         let session = self.alloc_session();
-        self.slots[idx] = Some(SlotEntry::new(slot_num, client_id, name, src, session, now));
+        let scan_base = self.scan_history.lock().map(|h| h.total_scans()).unwrap_or(0);
+        self.slots[idx] = Some(SlotEntry::new(slot_num, client_id, name, src, session, now, scan_base));
         out.push(OutgoingPacket { to: src, bytes: proto::encode_welcome(session, slot_num, WELCOME_OK) });
     }
 

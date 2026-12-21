@@ -64,6 +64,8 @@ class LayoutAndPresetsTest {
             floatingSticks = true,
             volUp = Action.LB,
             volDown = Action.RB,
+            stickCompL = 0.24f,
+            stickCompR = 0.18f,
         )
 
         val encoded = LayoutCodec.encodeFile(listOf(original))

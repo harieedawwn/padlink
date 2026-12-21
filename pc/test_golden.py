@@ -10,12 +10,17 @@ import struct
 import sys
 
 GOLDEN_PATH = pathlib.Path(__file__).resolve().parent.parent / "seed" / "udp_golden_state.hex"
+GOLDEN_STATS_PATH = pathlib.Path(__file__).resolve().parent.parent / "seed" / "udp_golden_stats.hex"
 PC_ADDR = ("127.0.0.1", 47800)
 
 
 def main() -> int:
     golden = bytes.fromhex(GOLDEN_PATH.read_text(encoding="utf-8").strip())
     assert len(golden) == 28, f"Expected 28 bytes, got {len(golden)}"
+    golden_stats = bytes.fromhex(GOLDEN_STATS_PATH.read_text(encoding="utf-8").strip())
+    assert len(golden_stats) == 16 and golden_stats[:4] == b"PL\x01\x13"
+    s_sess, s_gaps, s_scans, s_gap_scan, s_flags = struct.unpack("<IHHHH", golden_stats[4:16])
+    assert (s_sess, s_gaps, s_scans, s_gap_scan, s_flags) == (0x11223344, 12, 3, 2, 0x0007)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))

@@ -35,9 +35,15 @@ class TouchEngine {
     private val ptrStartedOnPlainBtn = BooleanArray(MAX_POINTERS)
     private val stickScratch = FloatArray(2)
 
-    fun setControls(list: List<Control>, playArea: PlayArea, floating: Boolean = false) {
+    fun setControls(
+        list: List<Control>,
+        playArea: PlayArea,
+        floating: Boolean = false,
+        stickCompL: Float = 0f,
+        stickCompR: Float = 0f,
+    ) {
         floatingSticks = floating
-        field.load(list, playArea)
+        field.load(list, playArea, stickCompL = stickCompL, stickCompR = stickCompR)
         cancelAll()
     }
 
@@ -202,6 +208,7 @@ class TouchEngine {
             deadZone = field.deadZones[ci],
             curve = field.curves[ci],
             out = stickScratch,
+            compensation = field.stickComps[ci],
         )
         stickOutX[ci] = stickScratch[0]
         stickOutY[ci] = stickScratch[1]

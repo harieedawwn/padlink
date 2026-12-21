@@ -212,4 +212,54 @@
     <string name="settings_credits_text">Tham khảo và sử dụng thư viện mã nguồn mở: ESP32-BLE-CompositeHID (MIT), Zephyr Pad (MIT), ViGEmBus 1.22.0 (Nefarius), vigem-client (MIT).</string>
     <string name="touch_test_fingers">Đang chạm: %1$d ngón</string>
     <string name="touch_test_none">Chưa bấm nút nào</string>
+
+    <!-- Phase 8: low-latency settings, stick compensation, 2.4 GHz warning, latency test -->
+    <string name="layout_settings_game_dz_comp">Bù vùng chết của game</string>
+    <string name="layout_settings_game_dz_help">Tăng dần tới khi nhân vật nhích ngay lúc chạm nhẹ. Nếu tự trôi thì giảm lại.</string>
+    <string name="wifi_24ghz_warning">Đang dùng Wi-Fi 2,4 GHz, dễ giật. Nên chuyển sang 5 GHz.</string>
+
+    <string name="settings_latency_test">Kiểm tra độ trễ</string>
+    <string name="settings_latency_test_sub">Đo 60 giây cảm ứng và đường truyền đang kết nối</string>
+    <string name="settings_advanced_title">Nâng cao</string>
+    <string name="settings_advanced_sub">Bật hoặc tắt từng tối ưu độ trễ để so sánh trước và sau</string>
+    <string name="adv_a4_title">Cảm ứng không đệm (A4)</string>
+    <string name="adv_a4_sub">Nhận điểm chạm ngay, không gom theo khung hình</string>
+    <string name="adv_b12_title">Gửi nút Bluetooth tức thì (B1+B2)</string>
+    <string name="adv_b12_sub">Nút bấm bỏ qua khoảng chờ và giảm lặp rỗng xuống 100 ms</string>
+    <string name="adv_b3_title">Ưu tiên Bluetooth 2M PHY (B3)</string>
+    <string name="adv_b3_sub">Đề nghị chế độ 2M sau khi kết nối đã mã hoá</string>
+    <string name="adv_c1_title">Giữ sóng Wi-Fi 20 ms khi chạm (C1)</string>
+    <string name="adv_c1_sub">Gửi giữ sóng 20 ms lúc đang chạm và 3 giây sau đó</string>
+    <string name="adv_c2_title">Gắn socket UDP vào Wi-Fi (C2)</string>
+    <string name="adv_c2_sub">Giữ gói tin đi đúng mạng Wi-Fi của PC (trừ USB và điểm phát)</string>
+
+    <string name="latency_test_title">Kiểm tra độ trễ</string>
+    <string name="latency_test_instruction">Xoay cần trái liên tục và bấm A vài lần mỗi giây.</string>
+    <string name="latency_test_start">Bắt đầu đo 60 giây</string>
+    <string name="latency_test_stop">Dừng sớm</string>
+    <string name="latency_test_restart">Đo lại</string>
+    <string name="latency_test_copy">Sao chép kết quả</string>
+    <string name="latency_test_copied">Đã sao chép kết quả đo độ trễ</string>
+    <string name="latency_test_countdown">Đang đo · còn %1$d giây</string>
+    <string name="latency_test_not_connected">Chưa kết nối với PC. Hãy kết nối Bluetooth, Wi-Fi hoặc USB rồi đo.</string>
+    <string name="latency_test_disclaimer">Lưu ý: kết quả chưa gồm độ trễ bên trong Windows và game.</string>
+    <string name="latency_diag_pc_scan">Độ trễ lớn nhất đến từ quét Wi-Fi trên PC (%1$d lần khựng trong lúc quét).</string>
+    <string name="latency_diag_phone_scan">Độ trễ lớn nhất có khả năng đến từ quét Wi-Fi trên điện thoại (%1$d lần quét).</string>
+    <string name="latency_diag_net_rtt">Độ trễ lớn nhất đến từ đường truyền %1$s (p99 %2$d ms).</string>
+    <string name="latency_diag_ble_confirm">Độ trễ lớn nhất đến từ xác nhận Bluetooth (p99 %1$d ms).</string>
+    <string name="latency_diag_touch_pause">Độ trễ lớn nhất đến từ khoảng dừng cảm ứng trên màn hình (%1$d ms).</string>
+    <string name="latency_diag_touch_age">Độ trễ lớn nhất đến từ xử lý cảm ứng tới lúc gửi (p99 %1$d ms).</string>
+    <string name="latency_diag_none">Chưa có đủ dữ liệu cảm ứng trong lần đo này.</string>
+    <string name="latency_line_touch_age">Tuổi điểm chạm lúc gửi: trung vị %1$d ms · p95 %2$d ms · p99 %3$d ms</string>
+    <string name="latency_line_touch_pause">Khoảng dừng cảm ứng dài nhất khi giữ tay: %1$d ms</string>
+    <string name="latency_line_rtt">RTT mạng: trung vị %1$d ms · p95 %2$d ms · p99 %3$d ms</string>
+    <string name="latency_line_loss_gaps">Mất gói: %1$s · Khoảng trống > 30 ms: %2$d</string>
+    <string name="latency_line_scans">Quét Wi-Fi điện thoại: %1$d · Quét PC: %2$d · Khựng trong lúc quét: %3$d</string>
+    <string name="latency_line_pc_stats_missing">Chưa nhận được gói thống kê từ PadLink PC (bản PC cũ sẽ không gửi).</string>
+    <string name="latency_line_ble_confirm">Thời gian xác nhận Bluetooth: trung vị %1$d ms · p95 %2$d ms · p99 %3$d ms</string>
+    <string name="latency_line_ble_phy">PHY đang dùng: %1$s</string>
+    <string name="latency_phy_unknown">Không rõ</string>
+    <string name="latency_switches_prefix">Công tắc Nâng cao: %1$s</string>
+    <string name="switch_on">bật</string>
+    <string name="switch_off">tắt</string>
 </resources>

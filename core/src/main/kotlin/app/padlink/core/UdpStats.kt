@@ -153,22 +153,24 @@ class RttTracker(private val windowSize: Int = 20) {
 
 /**
  * One-shot per-session probe: if RTT p95 stays > 40 ms for 5 s on DSCP 0xB8 (EF),
- * switch to trafficClass 0 for 5 s, compare p95, and keep the better value.
+ * probe 0x80 (CS4) for 5 s and 0 for 5 s, then keep the candidate with lowest p95.
  */
 class DscpProbe {
     companion object {
         const val THRESHOLD_P95_MS = 40
         const val WINDOW_MS = 5_000L
         const val TC_EF = 0xB8
+        const val TC_CS4 = 0x80
         const val TC_ZERO = 0
     }
 
-    enum class Phase { MONITORING_EF, PROBING_ZERO, DONE }
+    enum class Phase { MONITORING_EF, PROBING_CS4, PROBING_ZERO, DONE }
 
     data class Action(
         val trafficClass: Int,
         val finished: Boolean,
         val efP95: Int,
+        val cs4P95: Int?,
         val zeroP95: Int?,
     )
 
@@ -176,7 +178,9 @@ class DscpProbe {
     private var highSinceMs = 0L
     private var probeStartMs = 0L
     private var efP95 = 0
+    private var cs4P95 = Int.MAX_VALUE
     private val efTracker = RttTracker(32)
+    private val cs4Tracker = RttTracker(32)
     private val zeroTracker = RttTracker(32)
 
     var currentTrafficClass: Int = TC_EF
@@ -187,44 +191,58 @@ class DscpProbe {
         highSinceMs = 0L
         probeStartMs = 0L
         efP95 = 0
+        cs4P95 = Int.MAX_VALUE
         currentTrafficClass = TC_EF
         efTracker.reset()
+        cs4Tracker.reset()
         zeroTracker.reset()
     }
 
-    fun onSample(rttMs: Long, currentP95Ms: Int, nowMs: Long): Action? {
-        when (phase) {
-            Phase.MONITORING_EF -> {
-                if (currentP95Ms > THRESHOLD_P95_MS) {
-                    if (highSinceMs == 0L) highSinceMs = nowMs
-                    efTracker.record(rttMs)
-                    if (nowMs - highSinceMs >= WINDOW_MS) {
-                        efP95 = efTracker.p95Ms ?: currentP95Ms
-                        zeroTracker.reset()
-                        probeStartMs = nowMs
-                        phase = Phase.PROBING_ZERO
-                        currentTrafficClass = TC_ZERO
-                        return Action(TC_ZERO, finished = false, efP95 = efP95, zeroP95 = null)
-                    }
-                } else {
-                    highSinceMs = 0L
-                    efTracker.reset()
-                }
-                return null
+    fun onSample(rttMs: Long, currentP95Ms: Int, nowMs: Long): Action? = when (phase) {
+        Phase.MONITORING_EF -> {
+            if (currentP95Ms > THRESHOLD_P95_MS) {
+                if (highSinceMs == 0L) highSinceMs = nowMs
+                efTracker.record(rttMs)
+                if (nowMs - highSinceMs >= WINDOW_MS) {
+                    efP95 = efTracker.p95Ms ?: currentP95Ms
+                    cs4Tracker.reset()
+                    probeStartMs = nowMs
+                    phase = Phase.PROBING_CS4
+                    currentTrafficClass = TC_CS4
+                    Action(TC_CS4, finished = false, efP95 = efP95, cs4P95 = null, zeroP95 = null)
+                } else null
+            } else {
+                highSinceMs = 0L
+                efTracker.reset()
+                null
             }
-            Phase.PROBING_ZERO -> {
-                zeroTracker.record(rttMs)
-                if (nowMs - probeStartMs >= WINDOW_MS) {
-                    val zP95 = zeroTracker.p95Ms ?: Int.MAX_VALUE
-                    val chosen = if (zP95 < efP95) TC_ZERO else TC_EF
-                    currentTrafficClass = chosen
-                    phase = Phase.DONE
-                    return Action(chosen, finished = true, efP95 = efP95, zeroP95 = zP95)
-                }
-                return null
-            }
-            Phase.DONE -> return null
         }
+        Phase.PROBING_CS4 -> {
+            cs4Tracker.record(rttMs)
+            if (nowMs - probeStartMs >= WINDOW_MS) {
+                cs4P95 = cs4Tracker.p95Ms ?: Int.MAX_VALUE
+                zeroTracker.reset()
+                probeStartMs = nowMs
+                phase = Phase.PROBING_ZERO
+                currentTrafficClass = TC_ZERO
+                Action(TC_ZERO, finished = false, efP95 = efP95, cs4P95 = cs4P95, zeroP95 = null)
+            } else null
+        }
+        Phase.PROBING_ZERO -> {
+            zeroTracker.record(rttMs)
+            if (nowMs - probeStartMs >= WINDOW_MS) {
+                val zP95 = zeroTracker.p95Ms ?: Int.MAX_VALUE
+                val chosen = when {
+                    zP95 < efP95 && zP95 < cs4P95 -> TC_ZERO
+                    cs4P95 < efP95 -> TC_CS4
+                    else -> TC_EF
+                }
+                currentTrafficClass = chosen
+                phase = Phase.DONE
+                Action(chosen, finished = true, efP95 = efP95, cs4P95 = cs4P95, zeroP95 = zP95)
+            } else null
+        }
+        Phase.DONE -> null
     }
 }
 

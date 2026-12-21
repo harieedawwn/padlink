@@ -28,6 +28,11 @@ data class AppSettings(
     val clientId: Int = 0,
     val lastHost: String = "",
     val savedBtAdapterName: String = "",
+    val advUnbufferedTouch: Boolean = true,
+    val advBleFastDispatch: Boolean = true,
+    val advBle2mPhy: Boolean = true,
+    val advUdpFastKeepAlive: Boolean = true,
+    val advWifiBindSocket: Boolean = true,
 ) {
     fun effectiveTouchHaptics(): TouchHaptics =
         if (!hapticsEnabled) TouchHaptics.OFF else touchHaptics

@@ -2,7 +2,9 @@ package app.padlink.link.udp
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import app.padlink.core.isInIpv4Subnet
@@ -114,12 +116,12 @@ class UdpLocks(private val appContext: Context) {
 
     /**
      * Checks all networks (not just activeNetwork) so Wi-Fi LAN without internet still qualifies
-     * when Android routes default traffic over mobile data.
+     * when Android routes default traffic over mobile data. Returns null for USB tethering and hotspot.
      */
     @Suppress("DEPRECATION")
-    fun isPcOnWifiSubnet(targetAddr: InetAddress?): Boolean {
-        val targetV4 = targetAddr as? Inet4Address ?: return false
-        val cm = connectivityManager ?: return false
+    fun findWifiNetworkForPc(targetAddr: InetAddress?): Network? {
+        val targetV4 = targetAddr as? Inet4Address ?: return null
+        val cm = connectivityManager ?: return null
         return try {
             val networks = cm.allNetworks
             for (net in networks) {
@@ -129,13 +131,45 @@ class UdpLocks(private val appContext: Context) {
                 for (la in lp.linkAddresses) {
                     val addr = la.address as? Inet4Address ?: continue
                     if (isInIpv4Subnet(targetV4.address, addr.address, la.prefixLength)) {
-                        return true
+                        return net
                     }
                 }
             }
-            false
+            null
         } catch (_: Throwable) {
-            false
+            null
         }
+    }
+
+    fun isPcOnWifiSubnet(targetAddr: InetAddress?): Boolean = findWifiNetworkForPc(targetAddr) != null
+
+    /** Reads Wi-Fi link frequency in MHz from network capabilities, falling back to connectionInfo. */
+    @Suppress("DEPRECATION")
+    fun readWifiFrequencyMhz(network: Network?): Int? {
+        val cm = connectivityManager
+        val fromCaps = if (network != null && cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                (cm.getNetworkCapabilities(network)?.transportInfo as? WifiInfo)?.frequency
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        val freq = fromCaps?.takeIf { it > 0 } ?: try {
+            wifiManager?.connectionInfo?.frequency?.takeIf { it > 0 }
+        } catch (_: Throwable) {
+            null
+        }
+        return freq
+    }
+
+    fun is24Ghz(freqMhz: Int?): Boolean = freqMhz != null && freqMhz in 2400..2499
+
+    fun resolveIpv4Literal(host: String): InetAddress? {
+        val parts = host.trim().split('.')
+        if (parts.size != 4) return null
+        val bytes = ByteArray(4) { i -> parts[i].toIntOrNull()?.takeIf { it in 0..255 }?.toByte() ?: return null }
+        return try { InetAddress.getByAddress(bytes) } catch (_: Throwable) { null }
     }
 }

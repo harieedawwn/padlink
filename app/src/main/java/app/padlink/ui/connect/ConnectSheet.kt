@@ -50,6 +50,7 @@ fun ConnectSheet(
     discoveredPcs: List<DiscoveredPc>,
     jitterMs: Int?,
     noBeaconFallback: Boolean,
+    wifi24Warning: Boolean = false,
     lastHost: String,
     onDismiss: () -> Unit,
     onStartBluetooth: () -> Unit,
@@ -57,6 +58,7 @@ fun ConnectSheet(
     onConnectUdp: (host: String, port: Int, name: String, mode: UdpMode) -> Unit,
     onDisconnect: () -> Unit,
     onDismissCoexWarning: () -> Unit,
+    onDismissWifi24Warning: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -158,10 +160,12 @@ fun ConnectSheet(
                     jitterMs = jitterMs,
                     discoveredPcs = discoveredPcs,
                     noBeaconFallback = noBeaconFallback,
+                    wifi24Warning = wifi24Warning,
                     lastHost = lastHost,
                     onStartDiscovery = { onStartUdpDiscovery(UdpMode.WIFI) },
                     onConnectHost = { host, port, name -> onConnectUdp(host, port, name, UdpMode.WIFI) },
                     onDisconnect = onDisconnect,
+                    onDismissWifi24Warning = onDismissWifi24Warning,
                 )
             }
 

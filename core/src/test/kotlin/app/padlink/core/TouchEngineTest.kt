@@ -220,4 +220,61 @@ class TouchEngineTest {
         engine.cancelAll()
         assertTrue(engine.state.isNeutral())
     }
+
+    @Test
+    fun defaultDeadZoneIs002AndSavedDzIsPreserved() {
+        val stickDefault = Control(id = "s1", kind = ControlKind.STICK, side = StickSide.L, a = "LB", x = 30f, y = 30f, w = 40f, h = 40f)
+        val stickSaved = stickDefault.copy(id = "s2", dz = 0.12f)
+        assertEquals(0.02f, stickDefault.effectiveDeadZone(), 0.0001f)
+        assertEquals(0.12f, stickSaved.effectiveDeadZone(), 0.0001f)
+
+        val engine = TouchEngine().apply { setControls(listOf(stickDefault), area) }
+        val r = Geometry.toRect(stickDefault, area)
+        val fullTravel = 0.5f * r.w * Curves.STICK_TRAVEL_RATIO
+        // Inside 0.02 -> 0; at 0.04 (would have been inside old 0.08) -> non-zero!
+        engine.onEvent(1, TouchPhase.DOWN, r.cx + fullTravel * 0.015f, r.cy)
+        assertEquals(0f, engine.state.lx, 0.0001f)
+        engine.onEvent(1, TouchPhase.MOVE, r.cx + fullTravel * 0.04f, r.cy)
+        assertTrue(engine.state.lx > 0.01f, "Expected deflection at 4% with 2% default dead zone, got ${engine.state.lx}")
+    }
+
+    @Test
+    fun stickCompensationZeroAtRestAtLeastCJustPastOneAtFullAndKeepsDirection() {
+        val stickL = Control(id = "sl", kind = ControlKind.STICK, side = StickSide.L, a = "LB", x = 25f, y = 30f, w = 40f, h = 40f, dz = 0.02f, curve = 1.0f)
+        val stickR = Control(id = "sr", kind = ControlKind.STICK, side = StickSide.R, a = "RB", x = 25f, y = 30f, w = 40f, h = 40f, dz = 0.02f, curve = 1.0f)
+        val compL = 0.24f
+        val compR = 0.15f
+        val engine = TouchEngine().apply { setControls(listOf(stickL, stickR), area, stickCompL = compL, stickCompR = compR) }
+        val rL = Geometry.toRect(stickL, area)
+        val rR = Geometry.toRect(stickR, area)
+        val fullL = 0.5f * rL.w * Curves.STICK_TRAVEL_RATIO
+        val fullR = 0.5f * rR.w * Curves.STICK_TRAVEL_RATIO
+
+        // At rest (within dead zone) -> exact 0
+        engine.onEvent(1, TouchPhase.DOWN, rL.cx + fullL * 0.01f, rL.cy)
+        assertEquals(0f, engine.state.lx)
+        assertEquals(0f, engine.state.ly)
+
+        // Just past dead zone at 30 deg angle -> magnitude >= c and direction unchanged
+        val angle = Math.toRadians(30.0)
+        val ux = cos(angle).toFloat()
+        val uy = sin(angle).toFloat() // +y up in output -> -y in screen
+        val justPast = fullL * 0.03f
+        engine.onEvent(1, TouchPhase.MOVE, rL.cx + ux * justPast, rL.cy - uy * justPast)
+        val magJustPast = kotlin.math.hypot(engine.state.lx.toDouble(), engine.state.ly.toDouble()).toFloat()
+        assertTrue(magJustPast >= compL, "Expected mag >= $compL just past dead zone, got $magJustPast")
+        assertEquals(ux, engine.state.lx / magJustPast, 0.002f)
+        assertEquals(uy, engine.state.ly / magJustPast, 0.002f)
+
+        // Full travel -> magnitude == 1 and direction unchanged
+        engine.onEvent(1, TouchPhase.MOVE, rL.cx + ux * fullL * 1.5f, rL.cy - uy * fullL * 1.5f)
+        val magFull = kotlin.math.hypot(engine.state.lx.toDouble(), engine.state.ly.toDouble()).toFloat()
+        assertEquals(1f, magFull, 0.001f)
+        assertEquals(ux, engine.state.lx / magFull, 0.002f)
+        assertEquals(uy, engine.state.ly / magFull, 0.002f)
+
+        // Right stick uses its own compensation compR independently
+        engine.onEvent(2, TouchPhase.DOWN, rR.cx + fullR * 0.03f, rR.cy)
+        assertTrue(engine.state.rx >= compR && engine.state.rx < compL, "Expected right stick comp around $compR, got ${engine.state.rx}")
+    }
 }

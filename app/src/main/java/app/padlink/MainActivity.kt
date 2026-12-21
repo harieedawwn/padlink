@@ -29,6 +29,7 @@ import app.padlink.ui.connect.ConnectSheet
 import app.padlink.ui.editor.EditorScreen
 import app.padlink.ui.home.HomeScreen
 import app.padlink.ui.play.PlayScreen
+import app.padlink.ui.settings.LatencyTestScreen
 import app.padlink.ui.settings.MultiTouchTestScreen
 import app.padlink.ui.settings.SettingsScreen
 import app.padlink.ui.theme.PadLinkTheme
@@ -69,10 +70,12 @@ class MainActivity : ComponentActivity() {
             val coexWarning by LinkController.bleCoexWarning.collectAsStateWithLifecycle()
             val bleRepairHint by LinkController.bleRepairHint.collectAsStateWithLifecycle()
             val bleBondedPcHint by LinkController.bleBondedPcHint.collectAsStateWithLifecycle()
+            val blePhyLabel by LinkController.blePhyLabel.collectAsStateWithLifecycle()
             val discoveredPcs by LinkController.discoveredPcs.collectAsStateWithLifecycle()
             val udpJitterMs by LinkController.udpJitterMs.collectAsStateWithLifecycle()
             val udpMetrics by LinkController.udpMetrics.collectAsStateWithLifecycle()
             val udpNoBeaconFallback by LinkController.udpNoBeaconFallback.collectAsStateWithLifecycle()
+            val wifi24Warning by LinkController.wifi24Warning.collectAsStateWithLifecycle()
 
             var screen by rememberSaveable(stateSaver = Screen.Saver) { mutableStateOf<Screen>(Screen.Home) }
             var connectSheetOpen by remember { mutableStateOf(false) }
@@ -142,17 +145,17 @@ class MainActivity : ComponentActivity() {
                     is Screen.Home -> HomeScreen(
                         layouts = layouts, storageLoaded = storageLoaded, settings = settings,
                         catalog = themeCatalog, linkStatus = linkStatus, coexWarning = coexWarning,
-                        recoveredNotice = recoveredNotice, snackbarHostState = snackbarHostState,
+                        wifi24Warning = wifi24Warning, recoveredNotice = recoveredNotice,
+                        snackbarHostState = snackbarHostState,
                         onDismissCoexWarning = LinkController::dismissCoexWarning,
+                        onDismissWifi24Warning = LinkController::dismissWifi24Warning,
                         onDismissNotice = storage::dismissRecoveredNotice,
                         onOpenConnect = { connectSheetOpen = true },
                         onDisconnect = { LinkController.disconnect(applicationContext) },
                         onSelectLayout = { id -> screen = Screen.Play(id) },
                         onEditLayout = ::openEditor,
                         onRenameLayout = { id, newName -> storage.updateLayouts(LayoutListOps.rename(layouts, id, newName)) },
-                        onDuplicateLayout = { id ->
-                            storage.updateLayouts(LayoutListOps.duplicate(layouts, id, getString(R.string.home_copy_suffix)))
-                        },
+                        onDuplicateLayout = { id -> storage.updateLayouts(LayoutListOps.duplicate(layouts, id, getString(R.string.home_copy_suffix))) },
                         onShareLayout = { layout ->
                             try { LayoutShareHelper.shareAsFile(this@MainActivity, layout) } catch (_: Throwable) {
                                 scope.launch { snackbarHostState.showSnackbar(getString(R.string.home_share_error)) }
@@ -163,13 +166,10 @@ class MainActivity : ComponentActivity() {
                             if (removed != null) storage.updateLayouts(next)
                             removed
                         },
-                        onRestoreLayout = { index, restored ->
-                            storage.updateLayouts(LayoutListOps.restore(storage.layouts.value, index, restored))
-                        },
+                        onRestoreLayout = { index, restored -> storage.updateLayouts(LayoutListOps.restore(storage.layouts.value, index, restored)) },
                         onCreateLayout = {
                             val (next, newId) = LayoutListOps.createNew(layouts, getString(R.string.home_new_layout_name))
-                            storage.updateLayouts(next)
-                            screen = Screen.Edit(newId)
+                            storage.updateLayouts(next); screen = Screen.Edit(newId)
                         },
                         onImportLayout = { importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
                         onOpenSettings = { screen = Screen.Settings },
@@ -180,10 +180,10 @@ class MainActivity : ComponentActivity() {
                             PlayScreen(
                                 layout = activeLayout, allLayouts = layouts, settings = settings,
                                 catalog = themeCatalog, status = linkStatus, jitterMs = udpJitterMs,
-                                linkMode = linkMode, metrics = udpMetrics,
-                                readPps = LinkController::currentPacketsPerSec,
-                                coexWarning = coexWarning,
+                                linkMode = linkMode, metrics = udpMetrics, readPps = LinkController::currentPacketsPerSec,
+                                coexWarning = coexWarning, wifi24Warning = wifi24Warning,
                                 onDismissCoexWarning = LinkController::dismissCoexWarning,
+                                onDismissWifi24Warning = LinkController::dismissWifi24Warning,
                                 stateSink = LinkController.pump, haptics = LinkController.haptics,
                                 neutralizeSignal = neutralizeSignal.intValue,
                                 onRegisterKeyHandler = { handler -> activeKeyHandler = handler },
@@ -202,25 +202,32 @@ class MainActivity : ComponentActivity() {
                         if (editingLayout != null) {
                             EditorScreen(
                                 initialLayout = editingLayout, settings = settings, catalog = themeCatalog,
-                                onSaveLayout = { updated ->
-                                    storage.updateLayouts(LayoutListOps.replaceOrAppend(storage.layouts.value, updated))
-                                },
+                                onSaveLayout = { updated -> storage.updateLayouts(LayoutListOps.replaceOrAppend(storage.layouts.value, updated)) },
                                 onExit = { screen = Screen.Home },
                             )
                         } else if (storageLoaded) LaunchedEffect(current) { screen = Screen.Home }
                     }
                     is Screen.Settings -> SettingsScreen(
-                        settings = settings,
-                        onUpdateSettings = storage::updateSettings,
+                        settings = settings, onUpdateSettings = storage::updateSettings,
                         onOpenTouchTest = { screen = Screen.TouchTest },
+                        onOpenLatencyTest = { screen = Screen.LatencyTest },
                         onBack = { screen = Screen.Home },
                     )
                     is Screen.TouchTest -> {
                         val testLayout = layouts.firstOrNull()
                         if (testLayout != null) {
-                            MultiTouchTestScreen(
+                            MultiTouchTestScreen(testLayout, settings, themeCatalog, onBack = { screen = Screen.Settings })
+                        } else if (storageLoaded) LaunchedEffect(current) { screen = Screen.Settings }
+                    }
+                    is Screen.LatencyTest -> {
+                        val testLayout = layouts.firstOrNull()
+                        if (testLayout != null) {
+                            LatencyTestScreen(
                                 layout = testLayout, settings = settings, catalog = themeCatalog,
-                                onBack = { screen = Screen.Settings },
+                                linkMode = linkMode, linkStatus = linkStatus, blePhyLabel = blePhyLabel,
+                                stateSink = LinkController.pump, haptics = LinkController.haptics,
+                                onSetPlayScreenActive = LinkController::setPlayScreenActive,
+                                onOpenConnect = { connectSheetOpen = true }, onBack = { screen = Screen.Settings },
                             )
                         } else if (storageLoaded) LaunchedEffect(current) { screen = Screen.Settings }
                     }
@@ -228,24 +235,17 @@ class MainActivity : ComponentActivity() {
 
                 if (connectSheetOpen) {
                     ConnectSheet(
-                        activeMode = linkMode,
-                        status = linkStatus,
-                        bleFailureKind = bleFailureKind,
-                        coexWarning = coexWarning,
-                        bleRepairHint = bleRepairHint,
-                        bleBondedPcHint = bleBondedPcHint,
-                        discoveredPcs = discoveredPcs,
-                        jitterMs = udpJitterMs,
-                        noBeaconFallback = udpNoBeaconFallback,
-                        lastHost = settings.lastHost,
+                        activeMode = linkMode, status = linkStatus, bleFailureKind = bleFailureKind,
+                        coexWarning = coexWarning, bleRepairHint = bleRepairHint, bleBondedPcHint = bleBondedPcHint,
+                        discoveredPcs = discoveredPcs, jitterMs = udpJitterMs, noBeaconFallback = udpNoBeaconFallback,
+                        wifi24Warning = wifi24Warning, lastHost = settings.lastHost,
                         onDismiss = { connectSheetOpen = false },
                         onStartBluetooth = { LinkController.startBluetooth(applicationContext) },
                         onStartUdpDiscovery = { mode -> LinkController.startUdpDiscovery(applicationContext, mode) },
-                        onConnectUdp = { host, port, name, mode ->
-                            LinkController.connectUdp(applicationContext, host, port, name, mode)
-                        },
+                        onConnectUdp = { host, port, name, mode -> LinkController.connectUdp(applicationContext, host, port, name, mode) },
                         onDisconnect = { LinkController.disconnect(applicationContext) },
                         onDismissCoexWarning = LinkController::dismissCoexWarning,
+                        onDismissWifi24Warning = LinkController::dismissWifi24Warning,
                     )
                 }
             }

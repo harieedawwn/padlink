@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,10 +50,12 @@ internal fun UdpDetailPanel(
     jitterMs: Int?,
     discoveredPcs: List<DiscoveredPc>,
     noBeaconFallback: Boolean,
+    wifi24Warning: Boolean = false,
     lastHost: String,
     onStartDiscovery: () -> Unit,
     onConnectHost: (host: String, port: Int, name: String) -> Unit,
     onDisconnect: () -> Unit,
+    onDismissWifi24Warning: () -> Unit = {},
 ) {
     var ipInput by remember { mutableStateOf(lastHost) }
     var inlineError by remember { mutableStateOf<String?>(null) }
@@ -104,6 +107,30 @@ internal fun UdpDetailPanel(
             when (effectiveStatus) {
                 is LinkStatus.Connected -> {
                     UdpStatusRow(effectiveStatus, formatStatusText(effectiveStatus, jitterMs), PadColors.Success)
+                    if (mode == UdpMode.WIFI && wifi24Warning) {
+                        Surface(
+                            shape = RoundedCornerShape(PadSpacing.CardRadius),
+                            color = PadColors.WarningBg,
+                            border = BorderStroke(PadSpacing.BorderWidth, PadColors.AccentDefault),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = PadSpacing.Sm, vertical = PadSpacing.Xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.wifi_24ghz_warning),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PadColors.TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onDismissWifi24Warning) {
+                                    Text(text = stringResource(R.string.action_dismiss))
+                                }
+                            }
+                        }
+                    }
                     OutlinedButton(onClick = {
                         autoReconnectDone = true
                         onDisconnect()

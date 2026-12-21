@@ -10,12 +10,14 @@ pub const TYPE_WELCOME: u8 = 0x03;
 pub const TYPE_STATE: u8 = 0x10;
 pub const TYPE_FEEDBACK: u8 = 0x11;
 pub const TYPE_BYE: u8 = 0x12;
+pub const TYPE_STATS: u8 = 0x13;
 
 pub const STATE_SIZE: usize = 28;
 pub const WELCOME_SIZE: usize = 10;
 pub const FEEDBACK_SIZE_V1: usize = 14;
 pub const FEEDBACK_SIZE: usize = 18;
 pub const BYE_SIZE: usize = 8;
+pub const STATS_SIZE: usize = 16;
 pub const MAX_NAME_BYTES: usize = 32;
 
 pub const WELCOME_OK: u8 = 0;
@@ -36,25 +38,10 @@ pub struct GamepadState {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Packet {
-    Beacon {
-        pc_id: u32,
-        name: String,
-    },
-    Hello {
-        client_id: u32,
-        name: String,
-    },
-    Welcome {
-        session: u32,
-        slot: u8,
-        status: u8,
-    },
-    State {
-        session: u32,
-        seq: u32,
-        time_ms: u32,
-        state: GamepadState,
-    },
+    Beacon { pc_id: u32, name: String },
+    Hello { client_id: u32, name: String },
+    Welcome { session: u32, slot: u8, status: u8 },
+    State { session: u32, seq: u32, time_ms: u32, state: GamepadState },
     Feedback {
         session: u32,
         echo_time_ms: u32,
@@ -63,8 +50,13 @@ pub enum Packet {
         loss_permille: u16,
         max_gap_ms: u16,
     },
-    Bye {
+    Bye { session: u32 },
+    Stats {
         session: u32,
+        gaps_over_30ms: u16,
+        pc_scans: u16,
+        gaps_in_scan: u16,
+        flags: u16,
     },
 }
 
@@ -137,6 +129,18 @@ pub fn decode(bytes: &[u8]) -> Option<Packet> {
             }
             Some(Packet::Bye {
                 session: read_u32(bytes, 4),
+            })
+        }
+        TYPE_STATS => {
+            if bytes.len() != STATS_SIZE {
+                return None;
+            }
+            Some(Packet::Stats {
+                session: read_u32(bytes, 4),
+                gaps_over_30ms: read_u16(bytes, 8),
+                pc_scans: read_u16(bytes, 10),
+                gaps_in_scan: read_u16(bytes, 12),
+                flags: read_u16(bytes, 14),
             })
         }
         _ => None,
@@ -216,6 +220,23 @@ pub fn encode_bye(session: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(BYE_SIZE);
     out.extend_from_slice(&[MAGIC[0], MAGIC[1], VERSION, TYPE_BYE]);
     out.extend_from_slice(&session.to_le_bytes());
+    out
+}
+
+pub fn encode_stats(
+    session: u32,
+    gaps_over_30ms: u16,
+    pc_scans: u16,
+    gaps_in_scan: u16,
+    flags: u16,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(STATS_SIZE);
+    out.extend_from_slice(&[MAGIC[0], MAGIC[1], VERSION, TYPE_STATS]);
+    out.extend_from_slice(&session.to_le_bytes());
+    out.extend_from_slice(&gaps_over_30ms.to_le_bytes());
+    out.extend_from_slice(&pc_scans.to_le_bytes());
+    out.extend_from_slice(&gaps_in_scan.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
     out
 }
 

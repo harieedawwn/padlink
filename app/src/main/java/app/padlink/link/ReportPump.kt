@@ -13,7 +13,7 @@ import java.util.concurrent.locks.ReentrantLock
  * without touching Compose state.
  */
 interface PadStateSink {
-    fun submit(state: PadState)
+    fun submit(state: PadState, fingerDown: Boolean = false, touchEventUptimeMs: Long = 0L)
     fun submitNeutral()
 }
 
@@ -34,6 +34,11 @@ class ReportPump : PadStateSink {
 
     @Volatile
     private var transport: PadTransport? = null
+    private var transportIsUdp = false
+    private var bleFastDispatch = true
+    private var udpFastKeepAlive = true
+    private var latestTouchEventUptimeMs = 0L
+    private var lastMeasuredTouchEventUptimeMs = 0L
 
     @Volatile
     private var running = false
@@ -75,12 +80,31 @@ class ReportPump : PadStateSink {
         lock.lock()
         try {
             transport = next
-            if (isUdp) logic.configureForUdp() else logic.configureForBle()
+            transportIsUdp = isUdp
+            if (isUdp) logic.configureForUdp(fastKeepAlive = udpFastKeepAlive)
+            else logic.configureForBle(fastDispatch = bleFastDispatch)
             logic.reset()
+            latestTouchEventUptimeMs = 0L
+            lastMeasuredTouchEventUptimeMs = 0L
             if (next != null) {
                 logic.submit(neutral)
             }
             wakeCondition.signal()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun applyTuning(bleFastDispatch: Boolean, udpFastKeepAlive: Boolean) {
+        lock.lock()
+        try {
+            this.bleFastDispatch = bleFastDispatch
+            this.udpFastKeepAlive = udpFastKeepAlive
+            if (transport != null) {
+                if (transportIsUdp) logic.configureForUdp(fastKeepAlive = udpFastKeepAlive)
+                else logic.configureForBle(fastDispatch = bleFastDispatch)
+                wakeCondition.signal()
+            }
         } finally {
             lock.unlock()
         }
@@ -107,10 +131,16 @@ class ReportPump : PadStateSink {
         }
     }
 
-    override fun submit(state: PadState) {
+    override fun submit(state: PadState, fingerDown: Boolean, touchEventUptimeMs: Long) {
         lock.lock()
         try {
             logic.submit(state)
+            if (touchEventUptimeMs > 0L) {
+                logic.onTouchActivity(fingerDown, SystemClock.elapsedRealtime())
+                latestTouchEventUptimeMs = touchEventUptimeMs
+            } else if (fingerDown) {
+                logic.onTouchActivity(true, SystemClock.elapsedRealtime())
+            }
             wakeCondition.signal()
         } finally {
             lock.unlock()
@@ -122,6 +152,7 @@ class ReportPump : PadStateSink {
         try {
             neutral.reset()
             logic.submit(neutral)
+            logic.onTouchActivity(false, SystemClock.elapsedRealtime())
             wakeCondition.signal()
         } finally {
             lock.unlock()
@@ -147,6 +178,7 @@ class ReportPump : PadStateSink {
             var active: PadTransport? = null
             var sendNowMs = 0L
             var readyToSend = false
+            var touchUptimeForSend = 0L
             lock.lock()
             try {
                 if (!running) break
@@ -169,6 +201,10 @@ class ReportPump : PadStateSink {
                 if (readyToSend) {
                     sendNowMs = now
                     radioSignaled = false
+                    val evTime = latestTouchEventUptimeMs
+                    if (evTime > 0L && evTime != lastMeasuredTouchEventUptimeMs) {
+                        touchUptimeForSend = evTime
+                    }
                 }
             } catch (_: InterruptedException) {
                 if (!running) break
@@ -180,10 +216,17 @@ class ReportPump : PadStateSink {
 
             // Perform transport I/O outside lock so PadView.onTouchEvent never blocks and BLE callbacks cannot deadlock.
             val accepted = active.send(workerSendBuf)
+            if (accepted && touchUptimeForSend > 0L) {
+                val ageMs = (SystemClock.uptimeMillis() - touchUptimeForSend).coerceAtLeast(0L)
+                LatencyTestRecorder.recordTouchAge(ageMs)
+            }
 
             lock.lock()
             try {
                 if (accepted) {
+                    if (touchUptimeForSend > 0L) {
+                        lastMeasuredTouchEventUptimeMs = touchUptimeForSend
+                    }
                     if (transport === active) {
                         logic.commitSend(sendNowMs, workerSendBuf)
                     }

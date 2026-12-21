@@ -62,6 +62,22 @@ pub fn is_same_subnet(ip: Ipv4Addr, iface: &NetInterface) -> bool {
     (u32::from(ip) & mask) == (u32::from(iface.ip) & mask)
 }
 
+pub fn is_wifi_interface_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower.contains("wlan")
+        || lower.contains("wireless")
+}
+
+pub fn is_any_client_on_wifi(ifaces: &[NetInterface], active_ips: &[Ipv4Addr]) -> bool {
+    active_ips.iter().any(|ip| {
+        ifaces
+            .iter()
+            .any(|iface| !iface.is_virtual && is_wifi_interface_name(&iface.name) && is_same_subnet(*ip, iface))
+    })
+}
+
 pub fn discover_interfaces() -> Vec<NetInterface> {
     let Ok(addrs) = if_addrs::get_if_addrs() else {
         return Vec::new();
@@ -224,5 +240,7 @@ mod tests {
         };
         assert!(is_same_subnet(Ipv4Addr::new(192, 168, 1, 55), &wifi));
         assert!(!is_same_subnet(Ipv4Addr::new(192, 168, 1, 55), &usb));
+        assert!(is_any_client_on_wifi(&[wifi.clone(), usb.clone()], &[Ipv4Addr::new(192, 168, 1, 55)]));
+        assert!(!is_any_client_on_wifi(&[wifi, usb], &[Ipv4Addr::new(192, 168, 42, 129)]));
     }
 }

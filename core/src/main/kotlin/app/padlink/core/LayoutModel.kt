@@ -102,7 +102,7 @@ data class Control(
         else -> ControlMode.HOLD
     }
 
-    fun effectiveDeadZone(): Float = (dz ?: 0.08f).coerceIn(0f, 0.5f)
+    fun effectiveDeadZone(): Float = (dz ?: 0.02f).coerceIn(0f, 0.5f)
     fun effectiveCurve(): Float = (curve ?: 1.0f).coerceIn(0.5f, 2.5f)
 }
 
@@ -118,7 +118,16 @@ data class Layout(
     val floatingSticks: Boolean = false,
     val volUp: Action? = null,
     val volDown: Action? = null,
-)
+    val stickCompL: Float = 0f,
+    val stickCompR: Float = 0f,
+) {
+    fun effectiveStickComp(side: StickSide?): Float =
+        (if (side == StickSide.R) stickCompR else stickCompL).coerceIn(0f, MAX_STICK_COMP)
+
+    companion object {
+        const val MAX_STICK_COMP = 0.30f
+    }
+}
 
 @Serializable
 data class LayoutFile(

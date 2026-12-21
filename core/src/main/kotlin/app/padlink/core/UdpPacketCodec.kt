@@ -29,6 +29,14 @@ sealed class UdpPacket {
     ) : UdpPacket()
 
     data class Bye(val session: Int) : UdpPacket()
+
+    data class Stats(
+        val session: Int,
+        val gapsOver30Ms: Int,
+        val pcScans: Int,
+        val gapsInScan: Int,
+        val flags: Int = 0,
+    ) : UdpPacket()
 }
 
 /**
@@ -46,12 +54,14 @@ object UdpPacketCodec {
     const val TYPE_STATE: Int = 0x10
     const val TYPE_FEEDBACK: Int = 0x11
     const val TYPE_BYE: Int = 0x12
+    const val TYPE_STATS: Int = 0x13
 
     const val STATE_SIZE = 28
     const val WELCOME_SIZE = 10
     const val FEEDBACK_SIZE = 14
     const val FEEDBACK_EXT_SIZE = 18
     const val BYE_SIZE = 8
+    const val STATS_SIZE = 16
     const val MAX_NAME_BYTES = 32
 
     /** Zero-allocation STATE packet encoder into [out]. Returns packet length (28). */
@@ -143,6 +153,23 @@ object UdpPacketCodec {
         return out
     }
 
+    fun encodeStats(
+        session: Int,
+        gapsOver30Ms: Int,
+        pcScans: Int,
+        gapsInScan: Int,
+        flags: Int = 0,
+    ): ByteArray {
+        val out = ByteArray(STATS_SIZE)
+        writeHeader(out, 0, TYPE_STATS)
+        putI32Le(out, 4, session)
+        putU16Le(out, 8, gapsOver30Ms.coerceIn(0, 65535))
+        putU16Le(out, 10, pcScans.coerceIn(0, 65535))
+        putU16Le(out, 12, gapsInScan.coerceIn(0, 65535))
+        putU16Le(out, 14, flags.coerceIn(0, 65535))
+        return out
+    }
+
     fun decode(bytes: ByteArray, length: Int = bytes.size): UdpPacket? {
         if (length < 4 || length > bytes.size) return null
         if (bytes[0] != MAGIC_0 || bytes[1] != MAGIC_1 || bytes[2] != VERSION) return null
@@ -188,6 +215,16 @@ object UdpPacketCodec {
             TYPE_BYE -> {
                 if (length != BYE_SIZE) return null
                 UdpPacket.Bye(session = getI32Le(bytes, 4))
+            }
+            TYPE_STATS -> {
+                if (length != STATS_SIZE) return null
+                UdpPacket.Stats(
+                    session = getI32Le(bytes, 4),
+                    gapsOver30Ms = getU16Le(bytes, 8),
+                    pcScans = getU16Le(bytes, 10),
+                    gapsInScan = getU16Le(bytes, 12),
+                    flags = getU16Le(bytes, 14),
+                )
             }
             else -> null
         }

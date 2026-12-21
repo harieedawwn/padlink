@@ -115,3 +115,26 @@ fn truncates_utf8_on_char_boundary() {
         panic!("expected Hello");
     }
 }
+
+#[test]
+fn golden_stats_matches_shared_file() {
+    let expected = parse_hex(include_str!("../../seed/udp_golden_stats.hex"));
+    assert_eq!(expected.len(), STATS_SIZE);
+    let encoded = encode_stats(0x1122_3344, 12, 3, 2, 0x0007);
+    assert_eq!(encoded.as_slice(), expected.as_slice());
+
+    assert_eq!(
+        decode(&expected),
+        Some(Packet::Stats {
+            session: 0x1122_3344,
+            gaps_over_30ms: 12,
+            pc_scans: 3,
+            gaps_in_scan: 2,
+            flags: 0x0007,
+        })
+    );
+    assert_eq!(decode(&expected[..15]), None);
+    let mut too_long = expected.clone();
+    too_long.push(0);
+    assert_eq!(decode(&too_long), None);
+}

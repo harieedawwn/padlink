@@ -82,7 +82,7 @@ class UdpStatsTest {
     }
 
     @Test
-    fun dscpProbeSwitchesOnceWhenP95HighAndKeepsBetter() {
+    fun dscpProbeTestsEfCs4ZeroWhenP95HighAndKeepsBest() {
         val probe = DscpProbe()
         assertEquals(DscpProbe.TC_EF, probe.currentTrafficClass)
         // Normal RTT <= 40 ms: stays on EF
@@ -90,28 +90,61 @@ class UdpStatsTest {
         assertNull(probe.onSample(20, 30, 6000L))
         assertEquals(DscpProbe.TC_EF, probe.currentTrafficClass)
 
-        // High RTT > 40 ms for 5 s -> switches to 0
+        // High RTT > 40 ms for 5 s -> switches to CS4 (0x80)
         assertNull(probe.onSample(60, 60, 1000L))
-        val sw = probe.onSample(65, 65, 6000L)
-        assertNotNull(sw)
-        assertEquals(DscpProbe.TC_ZERO, sw.trafficClass)
-        assertFalse(sw.finished)
+        val swCs4 = probe.onSample(65, 65, 6000L)
+        assertNotNull(swCs4)
+        assertEquals(DscpProbe.TC_CS4, swCs4.trafficClass)
+        assertFalse(swCs4.finished)
 
-        // Better RTT on TC_ZERO for 5 s -> keeps TC_ZERO and finishes
-        assertNull(probe.onSample(18, 18, 7000L))
-        val done = probe.onSample(20, 20, 11000L)
+        // Better RTT on CS4 for 5 s -> switches to 0
+        assertNull(probe.onSample(14, 14, 7000L))
+        val swZero = probe.onSample(15, 15, 11000L)
+        assertNotNull(swZero)
+        assertEquals(DscpProbe.TC_ZERO, swZero.trafficClass)
+        assertFalse(swZero.finished)
+        assertEquals(15, swZero.cs4P95)
+
+        // Worse RTT on 0 for 5 s -> picks CS4 (lowest p95) and finishes
+        assertNull(probe.onSample(25, 25, 12000L))
+        val done = probe.onSample(28, 28, 16000L)
         assertNotNull(done)
         assertTrue(done.finished)
-        assertEquals(DscpProbe.TC_ZERO, done.trafficClass)
-        assertEquals(DscpProbe.TC_ZERO, probe.currentTrafficClass)
+        assertEquals(DscpProbe.TC_CS4, done.trafficClass)
+        assertEquals(DscpProbe.TC_CS4, probe.currentTrafficClass)
 
         // Runs only once per session
-        assertNull(probe.onSample(99, 99, 20000L))
-        assertNull(probe.onSample(99, 99, 30000L))
+        assertNull(probe.onSample(99, 99, 25000L))
+        assertNull(probe.onSample(99, 99, 35000L))
 
         // Reset restores EF and allows probing again
         probe.reset()
         assertEquals(DscpProbe.TC_EF, probe.currentTrafficClass)
+    }
+
+    @Test
+    fun sampleBufferComputesMedianP95P99AndWrappingDelta() {
+        val buf = SampleBuffer(capacity = 128)
+        for (i in 1..100) buf.record(i)
+        val s = buf.summarize()
+        assertEquals(100, s.count)
+        assertEquals(51, s.medianMs)
+        assertEquals(95, s.p95Ms)
+        assertEquals(99, s.p99Ms)
+        assertEquals(100, s.maxMs)
+
+        assertEquals(5, wrappingU16Delta(65533, 2))
+        val diag = diagnoseLargestDelay(
+            isBle = false,
+            touchAge = PercentileSummary(10, 2, 4, 5, 6),
+            maxTouchPauseMs = 12,
+            rtt = PercentileSummary(10, 8, 15, 42, 50),
+            bleConfirm = PercentileSummary(),
+            gapsOver30Ms = 4,
+            gapsInScan = 3,
+            phoneScans = 0,
+        )
+        assertEquals(DelayCause.PC_WIFI_SCAN, diag.cause)
     }
 
     @Test

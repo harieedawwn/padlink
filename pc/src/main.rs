@@ -1,89 +1,24 @@
 mod net;
+mod platform;
 mod proto;
 mod screen;
 mod session;
 mod sink;
 mod slot;
 mod stats;
+mod wlan;
 mod worker;
 
 use net::PC_PORT;
 use screen::render_port_in_use;
 use session::SessionManager;
 use sink::{LogSink, PadSink};
+use stats::ScanHistory;
 use std::io::{self, ErrorKind, Read};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use worker::SharedSnapshot;
-
-#[cfg(windows)]
-mod platform {
-    use std::ffi::c_void;
-    use std::process::Command;
-
-    const CP_UTF8: u32 = 65001;
-    const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
-    const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
-    const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
-    const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5;
-    const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
-    const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
-    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn SetConsoleOutputCP(code_page_id: u32) -> i32;
-        fn GetCurrentProcess() -> *mut c_void;
-        fn SetPriorityClass(h_process: *mut c_void, dw_priority_class: u32) -> i32;
-        fn GetCurrentThread() -> *mut c_void;
-        fn SetThreadPriority(h_thread: *mut c_void, n_priority: i32) -> i32;
-        fn GetStdHandle(n_std_handle: u32) -> *mut c_void;
-        fn GetConsoleMode(h_console_handle: *mut c_void, lp_mode: *mut u32) -> i32;
-        fn SetConsoleMode(h_console_handle: *mut c_void, dw_mode: u32) -> i32;
-    }
-
-    #[link(name = "winmm")]
-    extern "system" {
-        fn timeBeginPeriod(u_period: u32) -> u32;
-    }
-
-    pub fn init_windows_console_and_timer() {
-        unsafe {
-            let _ = SetConsoleOutputCP(CP_UTF8);
-            let _ = timeBeginPeriod(1);
-            let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-            let stdin = GetStdHandle(STD_INPUT_HANDLE);
-            let mut mode: u32 = 0;
-            if GetConsoleMode(stdin, &mut mode) != 0 {
-                let updated = (mode & !ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS;
-                let _ = SetConsoleMode(stdin, updated);
-            }
-            let stdout = GetStdHandle(STD_OUTPUT_HANDLE);
-            let mut out_mode: u32 = 0;
-            if GetConsoleMode(stdout, &mut out_mode) != 0 {
-                let _ = SetConsoleMode(stdout, out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-            }
-        }
-    }
-
-    pub fn set_current_thread_time_critical() {
-        unsafe {
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-        }
-    }
-
-    pub fn open_url_once(url: &str) {
-        let _ = Command::new("cmd").args(["/c", "start", "", url]).spawn();
-    }
-}
-
-#[cfg(not(windows))]
-mod platform {
-    pub fn init_windows_console_and_timer() {}
-    pub fn set_current_thread_time_critical() {}
-    pub fn open_url_once(_url: &str) {}
-}
 
 fn parse_args() -> (bool, u16) {
     let mut use_log_sink = false;
@@ -139,11 +74,16 @@ fn main() {
     let hostname = net::local_hostname();
     let pc_id = net::generate_pc_id();
     let beacon_bytes = proto::encode_beacon(pc_id, &hostname);
-    let sessions = SessionManager::new(pc_id);
 
+    let scan_history = Arc::new(Mutex::new(ScanHistory::default()));
+    wlan::init_wlan(Arc::clone(&scan_history));
+
+    let sessions = SessionManager::with_scan_history(pc_id, Arc::clone(&scan_history));
     let snapshot = Arc::new(Mutex::new(SharedSnapshot::default()));
     let driver_retry_ready = Arc::new(AtomicBool::new(false));
     let stop = Arc::new(AtomicBool::new(false));
+
+    platform::install_ctrl_handler(Arc::clone(&stop), wlan::restore_and_close_now);
 
     let hk_snapshot = Arc::clone(&snapshot);
     let hk_retry = Arc::clone(&driver_retry_ready);
@@ -160,11 +100,13 @@ fn main() {
             move |active_ips| {
                 let ifaces = net::discover_interfaces();
                 let best_ip = net::pick_best_ip(&ifaces);
+                let on_wifi = net::is_any_client_on_wifi(&ifaces, active_ips);
                 net::send_beacons_filtered(&beacon_socket, &ifaces, &beacon_bytes, active_ips);
-                best_ip
+                (best_ip, on_wifi)
             },
             move || probe_driver(use_log_sink),
             platform::open_url_once,
+            wlan::sync_for_clients,
         );
     });
 
@@ -179,6 +121,7 @@ fn main() {
     );
 
     let _ = hk_handle.join();
+    wlan::restore_and_close_now();
 }
 
 fn probe_driver(use_log_sink: bool) -> bool {
