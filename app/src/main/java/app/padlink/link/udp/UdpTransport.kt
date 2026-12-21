@@ -50,7 +50,7 @@ class UdpTransport(
     val mode: StateFlow<UdpMode> = _mode.asStateFlow()
 
     override var onRumble: (strong: Float, weak: Float) -> Unit = { _, _ -> }
-    @Volatile var wifiBindSocketEnabled: Boolean = true
+    @Volatile var wifiBindSocketEnabled: Boolean = false
 
     @Volatile private var running = false
     @Volatile private var byePending = false

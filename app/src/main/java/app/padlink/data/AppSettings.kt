@@ -1,5 +1,6 @@
 package app.padlink.data
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -28,11 +29,11 @@ data class AppSettings(
     val clientId: Int = 0,
     val lastHost: String = "",
     val savedBtAdapterName: String = "",
-    val advUnbufferedTouch: Boolean = true,
-    val advBleFastDispatch: Boolean = true,
-    val advBle2mPhy: Boolean = true,
-    val advUdpFastKeepAlive: Boolean = true,
-    val advWifiBindSocket: Boolean = true,
+    @SerialName("expUnbufferedTouch") val advUnbufferedTouch: Boolean = false,
+    @SerialName("expBleFastDispatch") val advBleFastDispatch: Boolean = false,
+    @SerialName("expBle2mPhy") val advBle2mPhy: Boolean = false,
+    @SerialName("expUdpFastKeepAlive") val advUdpFastKeepAlive: Boolean = false,
+    @SerialName("expWifiBindSocket") val advWifiBindSocket: Boolean = false,
 ) {
     fun effectiveTouchHaptics(): TouchHaptics =
         if (!hapticsEnabled) TouchHaptics.OFF else touchHaptics

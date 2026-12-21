@@ -222,10 +222,10 @@ class TouchEngineTest {
     }
 
     @Test
-    fun defaultDeadZoneIs002AndSavedDzIsPreserved() {
+    fun defaultDeadZoneIs008AndSavedDzIsPreserved() {
         val stickDefault = Control(id = "s1", kind = ControlKind.STICK, side = StickSide.L, a = "LB", x = 30f, y = 30f, w = 40f, h = 40f)
         val stickSaved = stickDefault.copy(id = "s2", dz = 0.12f)
-        assertEquals(0.02f, stickDefault.effectiveDeadZone(), 0.0001f)
+        assertEquals(0.08f, stickDefault.effectiveDeadZone(), 0.0001f)
         assertEquals(0.12f, stickSaved.effectiveDeadZone(), 0.0001f)
 
         val engine = TouchEngine().apply { setControls(listOf(stickDefault), area) }

@@ -85,13 +85,14 @@ mod imp {
         }
     }
 
-    pub fn init_windows_console_and_timer() {
+    pub fn init_windows_console_and_timer(tune: bool) {
         unsafe {
             let _ = SetConsoleOutputCP(CP_UTF8);
             let _ = timeBeginPeriod(1);
             let proc_handle = GetCurrentProcess();
             let _ = SetPriorityClass(proc_handle, HIGH_PRIORITY_CLASS);
 
+            if tune {
             // Disable Windows 11 EcoQoS / timer-resolution throttling when a game covers this console.
             let mut state = ProcessPowerThrottlingState {
                 version: POWER_THROTTLING_VERSION_1,
@@ -114,6 +115,7 @@ mod imp {
                     (&mut state as *mut ProcessPowerThrottlingState).cast::<c_void>(),
                     size_of::<ProcessPowerThrottlingState>() as u32,
                 );
+            }
             }
 
             let stdin = GetStdHandle(STD_INPUT_HANDLE);
@@ -153,7 +155,7 @@ mod imp {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
-    pub fn init_windows_console_and_timer() {}
+    pub fn init_windows_console_and_timer(_tune: bool) {}
     pub fn install_ctrl_handler(_stop: Arc<AtomicBool>, _on_shutdown: fn()) {}
     pub fn set_current_thread_time_critical() {}
     pub fn open_url_once(_url: &str) {}

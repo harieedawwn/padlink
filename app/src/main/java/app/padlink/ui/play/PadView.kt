@@ -54,7 +54,7 @@ class PadView(context: Context) : View(context) {
     var onOpenPanel: (() -> Unit)? = null
     var showChrome: Boolean = true
         set(value) { field = value; renderer.showChrome = value }
-    var unbufferedTouchEnabled: Boolean = true
+    var unbufferedTouchEnabled: Boolean = false
         set(value) {
             if (field == value) return
             field = value
@@ -158,7 +158,7 @@ class PadView(context: Context) : View(context) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        if (unbufferedTouchEnabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.R && action == MotionEvent.ACTION_DOWN) {
+        if (action == MotionEvent.ACTION_DOWN) {
             requestUnbufferedDispatch(event)
         }
         val now = SystemClock.uptimeMillis()

@@ -49,7 +49,7 @@ class BleHidTransport(
     val phyLabel: StateFlow<String> = _phyLabel.asStateFlow()
     override var onRumble: (strong: Float, weak: Float) -> Unit = { _, _ -> }
 
-    @Volatile var prefer2mPhy: Boolean = true
+    @Volatile var prefer2mPhy: Boolean = false
 
     private val nameManager = BleAdapterNameManager(appCtx, handler) { name -> onPersistAdapterName(name) }
     private val pacer = BleSendPacer(onCoexWarning = { _coexWarning.value = true })
@@ -194,7 +194,7 @@ class BleHidTransport(
         nameManager.restoreIfNeeded(btManager?.adapter, "connected")
         _phyLabel.value = ""
         updateConnectedStatus(); radio.requestHighPriorityClient(device)
-        if (prefer2mPhy) gattHost.setPreferredPhy2M(device) else gattHost.readPhy(device)
+        if (prefer2mPhy) gattHost.setPreferredPhy2M(device)
         handler.removeCallbacks(confirmLogRunnable)
         handler.postDelayed(confirmLogRunnable, CONFIRM_LOG_INTERVAL_MS)
         onRadioReady()

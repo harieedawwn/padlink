@@ -102,7 +102,7 @@ data class Control(
         else -> ControlMode.HOLD
     }
 
-    fun effectiveDeadZone(): Float = (dz ?: 0.02f).coerceIn(0f, 0.5f)
+    fun effectiveDeadZone(): Float = (dz ?: 0.08f).coerceIn(0f, 0.5f)
     fun effectiveCurve(): Float = (curve ?: 1.0f).coerceIn(0.5f, 2.5f)
 }
 

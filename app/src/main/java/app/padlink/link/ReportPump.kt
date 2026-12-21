@@ -35,8 +35,8 @@ class ReportPump : PadStateSink {
     @Volatile
     private var transport: PadTransport? = null
     private var transportIsUdp = false
-    private var bleFastDispatch = true
-    private var udpFastKeepAlive = true
+    private var bleFastDispatch = false
+    private var udpFastKeepAlive = false
     private var latestTouchEventUptimeMs = 0L
     private var lastMeasuredTouchEventUptimeMs = 0L
 

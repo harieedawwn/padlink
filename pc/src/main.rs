@@ -44,7 +44,9 @@ fn wait_for_enter() {
 }
 
 fn main() {
-    platform::init_windows_console_and_timer();
+    // Experimental Windows tuning from P8 is off unless started with --tune.
+    let tune = std::env::args().any(|a| a == "--tune");
+    platform::init_windows_console_and_timer(tune);
     let (use_log_sink, port) = parse_args();
 
     let socket = match net::bind_udp(port) {
@@ -106,7 +108,11 @@ fn main() {
             },
             move || probe_driver(use_log_sink),
             platform::open_url_once,
-            wlan::sync_for_clients,
+            move |active| {
+                if tune {
+                    wlan::sync_for_clients(active);
+                }
+            },
         );
     });
 
