@@ -231,11 +231,11 @@ class TouchEngineTest {
         val engine = TouchEngine().apply { setControls(listOf(stickDefault), area) }
         val r = Geometry.toRect(stickDefault, area)
         val fullTravel = 0.5f * r.w * Curves.STICK_TRAVEL_RATIO
-        // Inside 0.02 -> 0; at 0.04 (would have been inside old 0.08) -> non-zero!
-        engine.onEvent(1, TouchPhase.DOWN, r.cx + fullTravel * 0.015f, r.cy)
+        // 5% travel is inside the 8% default dead zone; 20% is outside it.
+        engine.onEvent(1, TouchPhase.DOWN, r.cx + fullTravel * 0.05f, r.cy)
         assertEquals(0f, engine.state.lx, 0.0001f)
-        engine.onEvent(1, TouchPhase.MOVE, r.cx + fullTravel * 0.04f, r.cy)
-        assertTrue(engine.state.lx > 0.01f, "Expected deflection at 4% with 2% default dead zone, got ${engine.state.lx}")
+        engine.onEvent(1, TouchPhase.MOVE, r.cx + fullTravel * 0.20f, r.cy)
+        assertTrue(engine.state.lx > 0.01f, "Expected deflection at 20% with 8% default dead zone, got ${engine.state.lx}")
     }
 
     @Test
